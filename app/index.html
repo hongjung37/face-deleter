@@ -70,6 +70,15 @@ button,select,input{font:inherit;color:inherit}
 .editInfo b{color:#e6ece7;font-weight:600;font-size:14px}
 .editTop{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
 .editBtns{display:flex;flex-wrap:wrap;gap:6px}
+.emojiRow{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.emojiRow>span{display:flex;flex-wrap:wrap;gap:4px}
+.emojiRow small{color:#f0a064;flex-basis:100%}
+.emo{min-width:36px;height:36px;padding:0 6px;border:1px solid transparent;border-radius:8px;background:#1c2622;font-size:20px;line-height:1;cursor:pointer}
+.emo.base{font-size:13px;padding:0 10px}
+.emo:hover:not(:disabled){border-color:#62c79c}
+.emo[aria-pressed="true"]{border-color:#62c79c;background:#23473a;outline:1px solid #62c79c}
+.emo:disabled{opacity:.45;cursor:not-allowed}
+#emojiAny{width:104px;height:36px;padding:0 10px;border:1px solid #34413a;border-radius:8px;background:#0f1512;color:#e6ece7;font-size:14px}
 .chips{display:flex;flex-wrap:wrap;gap:6px;max-height:112px;overflow:auto}
 .chip{display:flex;align-items:stretch;border:1px solid #3f7c62;border-radius:8px;overflow:hidden;font-size:13px;font-variant-numeric:tabular-nums;background:#1b3329}
 .chip.off{border:1px dashed #8a6546;background:transparent;color:#a9b8ae}
@@ -130,6 +139,11 @@ button,select,input{font:inherit;color:inherit}
           </div>
         </div>
         <div class="chips" id="chips" role="group" aria-label="나온 구간" hidden></div>
+        <div class="emojiRow" id="emojiRow" role="group" aria-label="이 사람의 이모지" hidden>
+          <span id="emojiBtns"></span>
+          <input type="text" id="emojiAny" maxlength="16" placeholder="다른 이모지" aria-label="다른 이모지 입력" title="윈도우에서는 Win + 마침표(.)로 이모지를 고를 수 있습니다" autocomplete="off">
+          <small id="emojiHint" hidden>이모지만 넣을 수 있습니다. Win + 마침표(.)를 눌러 보세요.</small>
+        </div>
         <div class="editBtns" id="editActs" hidden>
           <button class="btn primary" id="togBlock" type="button" disabled>이 구간 끄기</button>
           <button class="btn" id="cut" type="button" disabled title="지금 화면에서 구간을 둘로 나눕니다. 나눈 뒤 한쪽만 끌 수 있습니다">여기서 자르기</button>
@@ -138,7 +152,7 @@ button,select,input{font:inherit;color:inherit}
           <button class="btn" id="extend" type="button" hidden title="가장 가까운 구간의 가림을 지금 화면까지 늘립니다">가까운 가림을 여기까지 늘리기</button>
         </div>
       </div>
-      <p class="hint">가림을 클릭해 고르면 나온 구간마다 따로 켜고 끌 수 있습니다. 한 구간의 일부만 끄려면 여기서 자르기로 나누세요. 겹친 곳은 다시 클릭하면 다음 것이 선택됩니다. 놓친 곳은 화면을 드래그해 직접 가리세요.</p>
+      <p class="hint">가림을 클릭해 고르면 그 사람만의 이모지를 정하고, 나온 구간마다 따로 켜고 끌 수 있습니다. 한 구간의 일부만 끄려면 여기서 자르기로 나누세요. 겹친 곳은 다시 클릭하면 다음 것이 선택됩니다. 놓친 곳은 화면을 드래그해 직접 가리세요.</p>
     </div>
     <video id="src" playsinline preload="auto"></video>
   </section>
@@ -227,7 +241,7 @@ button,select,input{font:inherit;color:inherit}
           <option value="blur">블러</option>
           <option value="solid">단색</option>
         </select></div>
-      <div class="field" id="emojiField"><label for="emojiPick">이모지</label>
+      <div class="field" id="emojiField"><label for="emojiPick" title="사람별로 정하려면 가림을 클릭해 고르세요">기본 이모지</label>
         <select id="emojiPick">
           <option selected>😀</option>
           <option value="mix">사람마다 다르게</option><option>😎</option><option>🥳</option><option>🤗</option><option>😺</option><option>🐻</option><option>🐼</option><option>🐰</option>

@@ -6,6 +6,7 @@
 const $ = id => document.getElementById(id);
 const video = $('src'), view = $('view'), vctx = view.getContext('2d');
 const EMOJI = ['😀', '😎', '🥳', '🤗', '😺', '🐻', '🐼', '🐰'];
+const PICKS = EMOJI.concat(['🐶', '🦊', '🐯', '🦁', '🐸', '🐵', '🐷', '🐨']);   // 사람별로 고를 수 있는 이모지. 얼굴을 잘 덮는 둥근 것만 둔다
 const MAXGAP = 1.5;   // 이 시간 안에 다시 잡히면 같은 얼굴로 잇는다(초)
 const SURE_TIME = 0.29;  // 자세 모델이 이 시간(초) 이상 머리로 봐야 사람으로 믿는다. 프레임 수로 세면 매 프레임 분석에서 0.07초짜리 착각도 통과한다
 const SENS = { 1: 0.6, 2: 0.5, 3: 0.4, 4: 0.3, 5: 0.2 };
@@ -667,7 +668,7 @@ function paintMask(ctx, r, style, emoji, k, kind) {
   // 이모지는 모자이크 위에 얹어 빈틈으로 얼굴이 비치지 않게 한다(끌 수 있음)
   if (style !== 'emoji') paintCover(ctx, r, style, k, kind);
   else {
-    if ($('emojiMosaic').value === 'on') paintCover(ctx, r, 'mosaic', k, kind);
+    if ($('emojiMosaic').value === 'on' || kind === 'manual') paintCover(ctx, r, 'mosaic', k, kind);   // 직접 그린 네모는 이모지만으로 다 덮이지 않는다
     const s = Math.max(r.w, r.h);
     ctx.font = `${s * 0.9}px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -686,7 +687,7 @@ function enclose(a, b) {   // 두 정사각형 가림(둥근 이모지)을 모�
 function masksAt(t) {   // 이 순간에 그릴 가림들. 거의 같은 자리의 것은 둘을 다 덮는 하나로 합친다(가려지는 범위는 줄지 않는다)
   const L = [];
   for (const tr of S.tracks) { if (!tr.masked || !inRange(tr, t)) continue; const b = boxAt(tr, t); if (b) L.push({ tr, b, r: maskRect(b), g: -1 }); }
-  L.sort((a, b) => b.tr.pts.length - a.tr.pts.length);   // 오래 나온 사람의 이모지를 쓴다
+  L.sort((a, b) => !!b.tr.emoji - !!a.tr.emoji || b.tr.pts.length - a.tr.pts.length);   // 직접 지정한 이모지를 먼저, 그다음 오래 나온 사람의 이모지를 쓴다
   const out = [];
   for (const m of L) {
     const hit = out.find(o => o.all.some(q => apart(q.b, m.b) < NEAR));
@@ -694,8 +695,7 @@ function masksAt(t) {   // 이 순간에 그릴 가림들. 거의 같은 자리�
   }
   return out;
 }
-const emojiFor = tr => { const v = $('emojiPick').value; return v === 'mix' ? EMOJI[tr.id % EMOJI.length] : v; };
-window.__emojiFor = emojiFor;
+const emojiFor = tr => { if (tr.emoji) return tr.emoji; const v = $('emojiPick').value; return v === 'mix' ? EMOJI[tr.id % EMOJI.length] : v; };
 function paintFrame(ctx, cw, t, editing) {
   const k = cw / S.W;
   ctx.setTransform(k, 0, 0, k, 0, 0);
@@ -713,7 +713,7 @@ function paintFrame(ctx, cw, t, editing) {
   for (const m of S.manual) {
     if (t < m.t0 || t > m.t1) continue;
     const on = inRange(m, t), sel = S.sel === m;
-    if (on) paintMask(ctx, m, style === 'emoji' ? 'mosaic' : style, null, k, 'manual');
+    if (on) paintMask(ctx, m, style === 'emoji' && !m.emoji ? 'mosaic' : style, m.emoji, k, 'manual');
     if (editing) outline(ctx, m, k, sel ? '#ffffff' : on ? '#62c79c' : '#f0a064', (sel ? '선택 · ' : '') + (on ? '직접 가림' : '이 구간 꺼짐'), sel && on);
   }
   if (editing && S.drag) outline(ctx, S.drag, k, '#ffffff', '');
@@ -785,7 +785,7 @@ function faceRow(tr, label, sub) {
   const th = document.createElement('canvas'); th.width = th.height = 88;
   if (tr.thumb) th.getContext('2d').drawImage(tr.thumb, 0, 0);
   const pick = document.createElement('button'); pick.type = 'button'; pick.className = 'pick'; pick.title = '선택하고 나온 곳으로 이동';
-  const who = document.createElement('span'); who.className = 'who'; who.textContent = label;
+  const who = document.createElement('span'); who.className = 'who'; who.textContent = tr.emoji ? `${label} ${tr.emoji}` : label;
   const sp = document.createElement('span'); sp.textContent = sub; who.appendChild(sp);
   pick.append(th, who);
   pick.onclick = async () => {
@@ -847,7 +847,7 @@ function renderLists() {
     const li = document.createElement('li'); if (S.sel === m) li.className = 'sel';
     const pick = document.createElement('button'); pick.type = 'button'; pick.className = 'pick'; pick.title = '선택하고 그 시점으로 이동';
     const box = document.createElement('canvas'); box.width = box.height = 88;
-    const who = document.createElement('span'); who.className = 'who'; who.textContent = `직접 가림 ${i + 1}`;
+    const who = document.createElement('span'); who.className = 'who'; who.textContent = `직접 가림 ${i + 1}${m.emoji ? ' ' + m.emoji : ''}`;
     const sp = document.createElement('span'); sp.textContent = spanText(m); who.appendChild(sp);
     pick.append(box, who);
     pick.onclick = async () => { if (S.busy) return; video.pause(); S.sel = m; const t = video.currentTime; if (t < m.t0 || t > m.t1) await seekTo(m.t0 + 0.01); renderLists(); render(); };
@@ -977,13 +977,31 @@ function refreshChips(x, t) {   // 나온 구간 목록: 누르면 그 구간으
   }
   B.forEach((q, i) => box.children[i].classList.toggle('now', t >= q.a && t < q.b));
 }
+function firstEmoji(text) {   // 입력한 글자에서 이모지 하나만 꺼낸다
+  const list = window.Intl && Intl.Segmenter ? [...new Intl.Segmenter('ko', { granularity: 'grapheme' }).segment(text)].map(x => x.segment) : [...text];
+  return list.find(c => /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(c)) || '';
+}
+function setEmoji(v) { const x = S.sel; if (!x || S.busy || (x.emoji || '') === v) return; remember(); if (v) x.emoji = v; else delete x.emoji; renderLists(); render(); }
+for (const v of [''].concat(PICKS)) {
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'emo' + (v ? '' : ' base'); b.dataset.v = v; b.textContent = v || '기본';
+  b.title = v ? '이 사람에게 쓰기' : '오른쪽 설정의 이모지를 따릅니다'; b.onclick = () => setEmoji(v); $('emojiBtns').appendChild(b);
+}
+$('emojiAny').addEventListener('input', e => { if (e.isComposing) return; const v = firstEmoji(e.target.value); if (v) { setEmoji(v); e.target.value = ''; } $('emojiHint').hidden = !!v || !e.target.value; });
+$('emojiAny').addEventListener('blur', e => { e.target.value = ''; $('emojiHint').hidden = true; });
+function refreshEmoji(x) {
+  const show = !!x && $('maskStyle').value === 'emoji'; $('emojiRow').hidden = !show; if (!show) return;
+  const now = x.emoji || ''; let known = false;
+  for (const b of $('emojiBtns').children) { const on = b.dataset.v === now; known = known || on; b.setAttribute('aria-pressed', String(on)); b.disabled = !!S.busy; }
+  $('emojiBtns').firstChild.textContent = x.t0 != null ? '모자이크' : '기본';
+  $('emojiAny').disabled = !!S.busy; $('emojiAny').placeholder = known ? '다른 이모지' : `지금 ${now}`;
+}
 function refreshEditBar(t) {
   const x = S.sel, bar = $('editBar'); $('undo').disabled = !!S.busy || !S.undo.length;
   if (t == null) t = video.currentTime;
   bar.classList.toggle('idle', !x); $('editActs').hidden = $('chips').hidden = !x;
   $('editWho').textContent = x ? labelOf(x) : '선택한 가림 없음';
   $('editSpan').textContent = x ? spanText(x) : '화면의 가림이나 오른쪽 목록에서 고르세요.';
-  refreshChips(x, t);
+  refreshChips(x, t); refreshEmoji(x);
   const off = !x || !!S.busy, q = x && blockAt(x, t), whole = x && (x.t0 != null || x.masked), on = q && whole && q.on;
   $('editTog').disabled = off; $('editTog').textContent = x && x.t0 != null ? '삭제' : x && !x.masked ? '모든 구간 가리기' : '모든 구간 끄기';
   $('togBlock').disabled = off || !q; $('togBlock').textContent = !q ? '여기에는 가림이 없음' : on ? '이 구간 끄기' : '이 구간 가리기';
@@ -1001,6 +1019,7 @@ $('editTog').onclick = () => {
   renderLists(); render();
 };
 document.addEventListener('keydown', e => {
+  if (e.target.id === 'emojiAny') return;
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && S.undo.length && !S.busy) { e.preventDefault(); undo(); }
 });
 $('maskAll').onclick = () => { remember(); S.tracks.forEach(t => { if (!t.weak) { t.masked = true; t.offs = []; } }); renderLists(); render(); };

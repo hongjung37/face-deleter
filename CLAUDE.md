@@ -24,7 +24,7 @@
 | 그리기 | `masksAt`, `paintCover`, `paintMask` | 겹친 가림을 합치고 모양·페더를 적용한다 |
 | 저장 | `exportVideo` | 재생하면서 캔버스를 MediaRecorder로 녹화한다 |
 
-사람 기록(track): `pts`(시간별 상자. `c`=따라가기로 어림, `p`=자세로 찾음), `sc`, `masked`, `weak`, `cuts`, `offs`.
+사람 기록(track): `pts`(시간별 상자. `c`=따라가기로 어림, `p`=자세로 찾음), `sc`, `masked`, `weak`, `cuts`, `offs`, `emoji`(이 사람만의 이모지, 없으면 기본 이모지).
 구간 편집은 `segments`(나온 구간) → `cuts`로 자름 → `blocks` → `offs`로 끔 순서다. `offs`와 `cuts`는 되돌리기 때문에 직접 고치지 말고 새 배열로 바꾼다.
 
 ## 조정할 때 볼 값
