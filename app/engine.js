@@ -75,9 +75,62 @@ async function probeFps(busyChanged = () => {}) {   // 잠깐 소리 없이 재�
   return S.fps;
 }
 
+/* ---------- 분석용 화면: 보고 싶은 시각의 프레임을 불러 두고 stamp로 그려 쓴다 ----------
+   <video>를 옮겨 다니면 한 번 옮길 때마다 앞의 키프레임부터 다시 풀어 매우 느리다. 그래서 파일을 앞에서부터 차례로 풀어 쓴다(Reader).
+   그 방식이 안 되는 영상이나 브라우저에서는 <video>를 옮기는 옛 방식을 쓴다. 시각은 두 방식 모두 <video>의 시계다 */
+let eyeT = 0, reader = null;
+// 지금 프레임의 한 부분을 캔버스에 그린다. 중간 캔버스에 옮겼다가 줄이면 픽셀이 달라져 검출 결과가 흔들리므로 프레임에서 바로 그린다
+const stamp = (g, ...a) => { if (reader) reader.draw(g, ...a); else g.drawImage(video, ...a); };
+const clock = { read: 0, find: 0 };
+async function show(t) {
+  t = Math.min(Math.max(0, t), Math.max(0, S.dur - 0.001)); const t0 = performance.now();
+  if (reader) {
+    let ok = false; try { ok = await reader.at(t); } catch (e) { console.warn('차례로 읽기를 멈추고 옛 방식으로 바꿉니다:', e); }
+    if (!ok) { await closeReader(); }
+  }
+  if (!reader) await seekTo(t);
+  eyeT = t; clock.read += performance.now() - t0;
+}
+async function closeReader() { const r = reader; reader = null; pic = video; if (r) await r.close(); }
+async function openReader() {
+  await closeReader(); const M = window.Mediabunny; if (!M || !window.VideoDecoder || S.noFast) return;
+  const input = new M.Input({ source: new M.BlobSource(S.file), formats: M.ALL_FORMATS });
+  try {
+    const vt = await input.getPrimaryVideoTrack(); if (!vt || !(await vt.canDecode())) return;
+    const first = await firstFrameTime(); if (first == null) return;
+    const begin = await vt.getFirstTimestamp(), shift = first - begin, sink = new M.VideoSampleSink(vt), warm = new Map(); let ranges = [];
+    const c = document.createElement('canvas'); c.width = S.W; c.height = S.H; const g = c.getContext('2d', { alpha: false });
+    let it = null, cur = null, nxt = null;
+    const next = async () => { const q = await it.next(); return q.done ? null : q.value; };
+    const stop = async () => { if (cur) cur.close(); if (nxt) nxt.close(); cur = nxt = null; if (it) { const i = it; it = null; await i.return(); } };
+    const move = async t => {   // t에 보이는 프레임을 cur로
+      const x = Math.max(begin, t - shift + 0.0002);
+      if (!cur || x < cur.timestamp || x > cur.timestamp + 2.5) { await stop(); it = sink.samples(x); cur = await next(); if (cur) nxt = await next(); }
+      while (nxt && nxt.timestamp <= x) { cur.close(); cur = nxt; nxt = await next(); }
+      return !!cur && cur.timestamp <= x + 0.0005;
+    };
+    const small = () => { sctx.clearRect(0, 0, 32, 18); cur.draw(sctx, 0, 0, 32, 18); return sctx.getImageData(0, 0, 32, 18).data; };
+    reader = {
+      at: move,
+      draw: (q, ...a) => cur.draw(q, ...a),
+      preview: () => { cur.draw(g, 0, 0, S.W, S.H); pic = c; },   // 분석하는 동안 화면에 보여 줄 때만
+      thumb: small,
+      // 전환을 찾을 때는 좁은 구간을 여러 번 오간다. 그 구간의 작은 화면을 한 번에 모아 두고 거기서 꺼내 쓴다
+      warm: async (a, b) => {
+        if (ranges.some(([p, q]) => a >= p - 1e-6 && b <= q + 1e-6)) return;
+        if (!(await move(a))) return; if (warm.size > 400) { warm.clear(); ranges = []; }
+        for (;;) { if (!warm.has(cur.timestamp)) warm.set(cur.timestamp, small()); if (!nxt || nxt.timestamp > b - shift + 0.0002) break; cur.close(); cur = nxt; nxt = await next(); }
+        ranges.push([a, b]);
+      },
+      kept: t => { if (!ranges.some(([p, q]) => t >= p - 1e-6 && t <= q + 1e-6)) return null; let best = null; for (const k of warm.keys()) if (k <= t - shift + 0.0002 && (best == null || k > best)) best = k; return best == null ? null : warm.get(best); },
+      close: async () => { try { await stop(); } catch (e) {} if (input.dispose) input.dispose(); },
+    };
+  } catch (e) { console.warn('차례로 읽기를 쓸 수 없습니다:', e); await closeReader(); }
+}
+
 /* ---------- 얼굴 검출: 전체 화면 + 겹치는 타일로 작은 얼굴까지 ---------- */
-const tile = document.createElement('canvas'); tile.width = tile.height = 512;
-const tctx = tile.getContext('2d');
+const slots = [];   // 영역마다 자기 캔버스를 써서, 앞 영역의 답을 기다리는 동안 다음 영역을 미리 보낸다
+function slot(i) { if (!slots[i]) { const c = document.createElement('canvas'); c.width = c.height = 512; slots[i] = [c, c.getContext('2d')]; } return slots[i]; }
 function regions(mode) {
   const W = S.W, H = S.H, R = [{ x: 0, y: 0, w: W, h: H }];
   if (mode === 'fast') return R;
@@ -94,14 +147,14 @@ function regions(mode) {
   }
   return R;
 }
-async function detectRegion(r, minConf) {
+async function detectRegion(r, minConf, n = 0) {
   // S.memo는 점검용: 같은 장면·같은 영역의 검출 결과를 기억해 두고 다시 돌릴 때 재사용한다(평소에는 없음)
-  const key = S.memo && [video.currentTime.toFixed(2), Math.round(r.x), Math.round(r.y), Math.round(r.w)].join('|');
+  const key = S.memo && [eyeT.toFixed(2), Math.round(r.x), Math.round(r.y), Math.round(r.w)].join('|');
   let raw = key && S.memo[key];
   if (!raw) {
     const k = 512 / Math.max(r.w, r.h);
-    tctx.fillStyle = '#000'; tctx.fillRect(0, 0, 512, 512);
-    tctx.drawImage(video, r.x, r.y, r.w, r.h, 0, 0, r.w * k, r.h * k);
+    const [tile, tctx] = slot(n); tctx.fillStyle = '#000'; tctx.fillRect(0, 0, 512, 512);
+    stamp(tctx, r.x, r.y, r.w, r.h, 0, 0, r.w * k, r.h * k);
     const dets = await faceapi.detectAllFaces(tile, new faceapi.SsdMobilenetv1Options({ minConfidence: S.memo ? 0.15 : minConf, maxResults: 100 }));
     raw = dets.map(d => ({ x: r.x + d.box.x / k, y: r.y + d.box.y / k, w: d.box.width / k, h: d.box.height / k, s: d.score }))
       .filter(b => b.w > 3 && b.h > 3);
@@ -111,13 +164,13 @@ async function detectRegion(r, minConf) {
 }
 const inter = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
 const iou = (a, b) => { const i = inter(a, b); return i / (a.w * a.h + b.w * b.h - i || 1); };
-async function poseRegion(r) {   // 한 영역에서 최대 6명의 관절을 찾아 머리 상자(얼굴 크기 기준)로 바꾼다
-  const key = S.memo && ['p', video.currentTime.toFixed(2), Math.round(r.x), Math.round(r.y), Math.round(r.w)].join('|');
+async function poseRegion(r, n = 0) {   // 한 영역에서 최대 6명의 관절을 찾아 머리 상자(얼굴 크기 기준)로 바꾼다
+  const key = S.memo && ['p', eyeT.toFixed(2), Math.round(r.x), Math.round(r.y), Math.round(r.w)].join('|');
   let raw = key && S.memo[key];
   if (!raw) {
     const k = 512 / Math.max(r.w, r.h), tf = faceapi.tf, u = 512 / k;
-    tctx.fillStyle = '#000'; tctx.fillRect(0, 0, 512, 512);
-    tctx.drawImage(video, r.x, r.y, r.w, r.h, 0, 0, r.w * k, r.h * k);
+    const [tile, tctx] = slot(n); tctx.fillStyle = '#000'; tctx.fillRect(0, 0, 512, 512);
+    stamp(tctx, r.x, r.y, r.w, r.h, 0, 0, r.w * k, r.h * k);
     const inp = tf.tidy(() => tf.cast(tf.expandDims(tf.browser.fromPixels(tile), 0), 'int32'));
     const res = poseModel.execute(inp), d = await res.data(); inp.dispose(); res.dispose();
     raw = [];
@@ -138,14 +191,14 @@ async function poseRegion(r) {   // 한 영역에서 최대 6명의 관절을 �
   // 자세로 어림한 머리는 실제보다 작게 나오는 편(특히 앉은 사람)이라 30% 키운다
   return raw.filter(b => b.ps >= 0.12 && b.s >= 0.33).map(b => Object.assign({}, b, { x: b.x - b.w * 0.15, y: b.y - b.h * 0.15, w: b.w * 1.3, h: b.h * 1.3 }));
 }
-async function detectFrame(mode, minConf) {
-  let all = [];
-  const R = regions(mode);
-  for (const r of R) all = all.concat(await detectRegion(r, minConf));
+async function detectFrame(mode, minConf, light) {   // light: 자세 모델만 쓴다. 계산이 절반 아래로 줄지만 얼굴 상자가 없어 혼자서는 덜 정확하다
+  const R = regions(mode), t0 = performance.now();
+  let all = light ? [] : [].concat(...await Promise.all(R.map((r, i) => detectRegion(r, minConf, i))));
   if (poseModel && opt.finder === 'head') {
     const sq = R.filter((r, i) => i > 0 && r.w === r.h && Math.abs(r.w - Math.min(S.W, S.H)) < 1);   // 자세는 정사각 타일(없으면 전체 화면)에서 찾는다
-    for (const r of (sq.length ? sq : [R[0]])) all = all.concat(await poseRegion(r));
+    all = all.concat(...await Promise.all((sq.length ? sq : [R[0]]).map((r, i) => poseRegion(r, i))));
   }
+  clock.find += performance.now() - t0;
   all.sort((a, b) => (b.p ? b.s : b.s + 1) - (a.p ? a.s : a.s + 1));   // 같은 머리가 둘 다 잡히면 얼굴 검출 상자를 쓴다
   // 손을 머리로 본 착각 골라내기: 더 확실한 사람의 손목 바로 옆에 잡힌 약한 자세 머리, 자세 확인이 없는 얼굴
   const poses = all.filter(d => d.p);
@@ -165,13 +218,14 @@ async function detectFrame(mode, minConf) {
 /* ---------- 장면 전환 찾기: 사람 기록이 다른 장면으로 이어지지 않게 한다 ---------- */
 const sc = document.createElement('canvas'); sc.width = 32; sc.height = 18;
 const sctx = sc.getContext('2d', { willReadFrequently: true }); sctx.imageSmoothingQuality = 'high';
-function thumb() { sctx.drawImage(video, 0, 0, 32, 18); return sctx.getImageData(0, 0, 32, 18).data; }
+function thumb() { if (reader) return reader.thumb(); sctx.drawImage(video, 0, 0, 32, 18); return sctx.getImageData(0, 0, 32, 18).data; }
 function unlike(a, b) { let s = 0; for (let i = 0; i < a.length; i += 4) s += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]); return s / (a.length / 4 * 3 * 255); }
-const thumbAt = async t => { await seekTo(t); return thumb(); };
+const thumbAt = async t => { const k = reader && reader.kept(t); if (k) return k; await show(t); return thumb(); };
 const CUT_MIN = 0.045;   // 화면이 이만큼(0~1) 달라졌을 때만 전환인지 자세히 본다
 async function findCuts(lo, tl, hi, th, out) {   // 두 표본 사이에서 화면이 한 프레임 만에 바뀐 순간을 이분법으로 찾는다
   if (unlike(tl, th) < CUT_MIN || out.length > 6) return out;
   const f = 1 / (S.fps || 30), t0 = lo, a0 = tl, t1 = hi, a1 = th;
+  if (reader) await reader.warm(Math.max(0, lo - f), Math.min(S.dur, hi + 0.15));
   while (hi - lo > 1.05 * f) { const m = (lo + hi) / 2, tm = await thumbAt(m); if (unlike(tl, tm) > unlike(tm, th)) { hi = m; th = tm; } else { lo = m; tl = tm; } }
   const jump = unlike(tl, th); if (jump < CUT_MIN) return out;
   const near = Math.max(lo - f > 0 ? unlike(await thumbAt(lo - f), tl) : 0, hi + f < S.dur ? unlike(th, await thumbAt(hi + f)) : 0);
@@ -192,8 +246,13 @@ let F = null;   // 지금 장면을 줄여서 한 번만 읽어 둔 픽셀
 function grabFrame() {
   const k = Math.min(1, 960 / S.W), w = Math.round(S.W * k), h = Math.round(S.H * k);
   if (wc.width !== w || wc.height !== h) { wc.width = w; wc.height = h; }
-  wctx.drawImage(video, 0, 0, w, h);
+  stamp(wctx, 0, 0, w, h);
   F = { d: wctx.getImageData(0, 0, w, h).data, w, h, k };
+}
+const past = new Map();   // 거슬러 올라가며 볼 때 같은 화면을 여러 사람이 다시 쓴다. 메모리를 아끼려고 최근 32장만 둔다
+async function frameAt(t) {
+  const k = t.toFixed(4); if (past.has(k)) { F = past.get(k); past.delete(k); past.set(k, F); return; }
+  await show(t); grabFrame(); past.set(k, F); if (past.size > 32) past.delete(past.keys().next().value);
 }
 function sampleGray(r, n) {
   const g = new Float32Array(n * n), { d, w, h, k } = F;
@@ -329,7 +388,7 @@ function addPoint(k, t, d) {
     const c = k.thumb || (k.thumb = document.createElement('canvas')); c.width = c.height = 88;
     const s = Math.max(d.w, d.h) * 1.4, cx = d.x + d.w / 2, cy = d.y + d.h / 2;
     const g = c.getContext('2d'); g.fillStyle = '#222'; g.fillRect(0, 0, 88, 88);
-    g.drawImage(video, cx - s / 2, cy - s / 2, s, s, 0, 0, 88, 88);
+    const v = visible({ x: cx - s / 2, y: cy - s / 2, w: s, h: s }), q = 88 / s; if (v) stamp(g, v.x, v.y, v.w, v.h, (v.x - cx + s / 2) * q, (v.y - cy + s / 2) * q, v.w * q, v.h * q);
   }
 }
 function glide(p, i, dir, t) {   // 궤적 끝에서 조금 더 유지할 때 멈춰 있지 않고 움직이던 방향으로 이어 간다
@@ -377,7 +436,7 @@ async function verifyTrack(tr) {   // 후보 주변을 여러 배율로 확대�
   const dp = tr.pts.filter(p => !p.c && !p.p), best = dp.reduce((a, b) => b.s > a.s ? b : a), mid = dp[dp.length >> 1];
   let v = 0;
   for (const p of best === mid ? [best] : [best, mid]) {
-    await seekTo(p.t);
+    await show(p.t);
     const cx = p.x + p.w / 2, cy = p.y + p.h / 2, sz = Math.max(p.w, p.h);
     for (const mul of [6, 4, 9]) {   // 너무 바짝 자르면 작은 얼굴은 오히려 안 잡혀서 6배부터 본다
       const side = Math.min(S.W, S.H, Math.max(120, mul * sz));
@@ -407,7 +466,7 @@ function bodyFrac(tr) {            // 더 확실한 얼굴 바로 아래에 붙�
 async function classifyAll(step) {
   const mode = opt.fpFilter;
   const T = mode === 'strong' ? { sure: 0.92, ver: 0.6, den: 0.5, flick: 0.85 } : { sure: 0.85, ver: 0.45, den: 0.35, flick: 0.75 };
-  const todo = S.tracks.slice();
+  const todo = S.tracks.slice().sort((a, b) => a.bestT - b.bestT);   // 다시 확인할 때도 영상을 앞에서부터 읽는다. 판정은 서로 영향을 주지 않아 순서와 무관하다
   for (let i = 0; i < todo.length; i++) {
     const tr = todo[i], dp = tr.pts.filter(p => !p.c), n = dp.length, span = dp[n - 1].t - dp[0].t;
     const asp = dp.map(p => p.w / p.h).sort((a, b) => a - b)[n >> 1];
@@ -523,27 +582,38 @@ function mergeDoubles() {
 }
 async function backfill(step) {   // 처음 잡힌 때(또는 끊겼다 다시 잡힌 때)부터 시간을 거슬러 머리 무늬를 따라가, 늦게 시작하는 가림과 빈 구간을 채운다
   const limit = +opt.follow, dt = Math.max(step, 0.066), cen = b => [b.x + b.w / 2, b.y + b.h / 2]; if (!limit) return;
-  const list = S.tracks.filter(k => !k.weak && k.nDet * step >= SURE_TIME);
-  for (let n = 0; n < list.length; n++) {
-    const k = list[n], P = k.pts, add = [], s0 = k.sc ? S.scenes[k.sc - 1] + 0.5 / (S.fps || 30) : 0;   // 이 장면의 첫 프레임
-    say(`빈 구간 채우는 중 ${n + 1}/${list.length}`);
-    for (let i = 0; i < P.length; i++) {
-      const prev = i ? P[i - 1] : null, b0 = P[i];
-      if (b0.c || b0.t < s0 + 0.02 || (prev && b0.t - prev.t < 1.6 * step + 0.02)) continue;
-      await seekTo(b0.t); grabFrame();
-      const tpl = makeTpl(b0); let l = b0;
-      for (let t = b0.t - dt; t > (prev ? prev.t + 0.01 : s0 - dt) && b0.t - t <= limit + 0.001; t -= dt) {
-        const tt = Math.max(s0, t); await seekTo(tt); grabFrame();
-        const b = coast(l, tpl); if (!b) break;
-        const [x, y] = cen(b); if (x < 0 || y < 0 || x > S.W || y > S.H) break;
-        if (k.sigM && simSig(k.sigM, grabSig(b)) < 0.45) break;
-        if (S.tracks.some(o => { if (o === k || o.weak) return false; const q = boxAt(o, tt); if (!q) return false;
-          const [qx] = cen(q); return iou(q, b) > 0.4 || (Math.abs(x - qx) < 1.2 * q.w && y > q.y + q.h && y - q.y - q.h < 5 * q.h && b.w >= 0.7 * q.w); })) break;
-        l = { t: tt, x: b.x, y: b.y, w: b.w, h: b.h, s: b.s, c: 1, back: 1 }; add.push(l);
-        if (tt === s0) break;
-      }
+  const jobs = [], want = new Set();
+  for (const k of S.tracks.filter(k => !k.weak && k.nDet * step >= SURE_TIME)) {
+    const s0 = k.sc ? S.scenes[k.sc - 1] + 0.5 / (S.fps || 30) : 0;   // 이 장면의 첫 프레임
+    k.pts.forEach((b0, i, P) => {
+      const prev = i ? P[i - 1] : null; if (b0.c || b0.t < s0 + 0.02 || (prev && b0.t - prev.t < 1.6 * step + 0.02)) return;
+      const ts = []; for (let t = b0.t - dt; t > (prev ? prev.t + 0.01 : s0 - dt) && b0.t - t <= limit + 0.001; t -= dt) { ts.push(Math.max(s0, t)); if (t <= s0) break; }
+      if (ts.length) { jobs.push({ k, b0, ts, got: [] }); ts.concat(b0.t).forEach(t => want.add(t)); }
+    });
+  }
+  // (가) 무늬 따라가기: 영상을 앞에서부터 한 번만 읽도록 시간순으로 한다
+  const times = [...want].sort((a, b) => a - b), order = jobs.slice().sort((a, b) => a.b0.t - b.b0.t); let read = 0;
+  for (let n = 0; n < order.length; n++) {
+    const { k, b0, ts, got } = order[n]; say(`빈 구간 채우는 중 ${n + 1}/${order.length}`);
+    while (read < times.length && times[read] <= b0.t) await frameAt(times[read++]);
+    await frameAt(b0.t); const tpl = makeTpl(b0); let l = b0;
+    for (const tt of ts) {
+      await frameAt(tt); const b = coast(l, tpl); if (!b) break;
+      const [x, y] = cen(b); if (x < 0 || y < 0 || x > S.W || y > S.H) break;
+      if (k.sigM && simSig(k.sigM, grabSig(b)) < 0.45) break;
+      got.push(l = { t: tt, x: b.x, y: b.y, w: b.w, h: b.h, s: b.s, c: 1, back: 1 });
     }
-    if (add.length) k.pts = P.concat(add).sort((a, b) => a.t - b.t);
+  }
+  // (나) 다른 사람 자리에 얹힌 데부터는 버리고, 나머지를 그 사람 기록에 넣는다
+  for (const k of new Set(jobs.map(j => j.k))) {
+    const add = [];
+    for (const j of jobs) if (j.k === k) for (const b of j.got) {
+      const [x, y] = cen(b);
+      if (S.tracks.some(o => { if (o === k || o.weak) return false; const q = boxAt(o, b.t); if (!q) return false;
+        const [qx] = cen(q); return iou(q, b) > 0.4 || (Math.abs(x - qx) < 1.2 * q.w && y > q.y + q.h && y - q.y - q.h < 5 * q.h && b.w >= 0.7 * q.w); })) break;
+      add.push(b);
+    }
+    if (add.length) k.pts = k.pts.concat(add).sort((a, b) => a.t - b.t);
   }
 }
 function absorbShort() {   // 잠깐 잡힌 조각이라도 확인된 사람이 비운 자리·시간에 딱 들어맞으면 그 사람 것으로 돌려준다
@@ -709,10 +779,12 @@ async function analyze(h = {}) {
   const perFrame = iv === 'frame', step = S.step = perFrame ? 1 / (S.fps || 30) : +iv;
   S.hold = Math.min(0.3, Math.max(0.1, step * 1.2));   // 앞뒤 유지 시간: 분석 간격만큼만. 길면 시작 부분에서 가림이 멈춰 보인다
   const N = Math.max(1, perFrame ? Math.floor(S.dur / step) : Math.floor(S.dur / step) + 1);
-  const t0 = performance.now(), f = 1 / (S.fps || 30);
-  const look = async t => { await seekTo(t); grabFrame(); assign(t, await detectFrame(mode, conf)); };
+  const t0 = performance.now(), f = 1 / (S.fps || 30); clock.read = clock.find = 0; past.clear();
+  const alt = opt.light === 'on' && poseModel && opt.finder === 'head' && !perFrame;   // 한 번 걸러 한 번은 가볍게 본다
+  const look = async (t, light) => { await show(t); grabFrame(); assign(t, await detectFrame(mode, conf, light)); };
   let pt = null, pth = null;
   try {
+    await openReader(); const how = reader ? 'frames' : 'seek';
     for (let i = 0; i < N && !S.cancel; i++) {
       const t = Math.min(perFrame ? (i + 0.5) * step : i * step, S.dur - 0.001);
       const th = await thumbAt(t);
@@ -723,14 +795,15 @@ async function analyze(h = {}) {
         pt = c;
       }
       pt = t; pth = th;
-      await look(t);
-      if (h.frame) h.frame(t, i + 1, N);
+      await look(t, alt && i % 2 === 1);
+      if (reader) reader.preview(); if (h.frame) h.frame(t, i + 1, N);
       const el = (performance.now() - t0) / 1000, left = el / (i + 1) * (N - i - 1);
       say(`${Math.round((i + 1) / N * 100)}% · 남은 시간 약 ${fmt(left)}`);
     }
-    await classifyAll(step);
+    const t1 = performance.now(); await classifyAll(step);
+    S.time = { how, all: (performance.now() - t0) / 1000, read: clock.read / 1000, find: clock.find / 1000, check: (performance.now() - t1) / 1000, looks: N };
     return { stopped: S.cancel, kept: S.tracks.filter(t => !t.weak).length, weak: S.tracks.filter(t => t.weak).length, seconds: (performance.now() - t0) / 1000 };
-  } finally { F = null; S.busy = null; }
+  } finally { F = null; past.clear(); await closeReader(); S.busy = null; }
 }
 
 function findOverlaps() {   // 가림 둘이 머리 하나 거리 안에 든 구간. 누군가 가려지거나 옮겨붙기 쉬운 곳이라 따로 검수하게 한다

@@ -143,6 +143,7 @@ button{cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}
         <label><input type="radio" name="maskStyle" id="stE" value="emoji" checked>이모지</label><label><input type="radio" name="maskStyle" id="stM" value="mosaic">모자이크</label><label><input type="radio" name="maskStyle" id="stB" value="blur">블러</label>
       </div>
       <div class="roll" id="baseEmoji" role="group" aria-label="모두에게 쓸 이모지"></div>
+      <div class="opt" id="underOpt"><span>이모지 아래</span><div class="seg" role="radiogroup" aria-label="이모지 아래"><label><input type="radio" name="emojiMosaic" id="unY" value="on" checked>모자이크도 함께</label><label><input type="radio" name="emojiMosaic" id="unN" value="off">이모지만</label></div></div>
       <p class="warn" id="weakMsg" hidden></p>
     </section>
 
@@ -171,6 +172,7 @@ button{cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}
         <div class="opt"><span>얼굴 찾기</span><div class="seg" role="radiogroup" aria-label="얼굴 찾기"><label><input type="radio" name="care" id="cF" value="0.4">빠르게</label><label><input type="radio" name="care" id="cN" value="0.2" checked>보통</label><label><input type="radio" name="care" id="cS" value="0.1">꼼꼼하게</label></div></div>
         <button class="btn" id="again" type="button">얼굴 다시 찾기</button>
         <p>다시 찾으면 지금까지 고친 내용이 사라집니다.</p>
+        <p id="timeMsg" hidden></p>
       </div>
     </details>
   </div>

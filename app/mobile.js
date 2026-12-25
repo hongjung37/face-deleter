@@ -3,7 +3,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const video = $('src'), view = $('view'), vctx = view.getContext('2d');
-const opt = { finder: 'head', precision: 'normal', interval: '0.2', sens: '3', follow: '1', fpFilter: 'normal', maskStyle: 'emoji', emojiPick: '😀', emojiMosaic: 'on',
+const opt = { finder: 'head', precision: 'normal', interval: '0.2', sens: '3', follow: '1', fpFilter: 'normal', maskStyle: 'emoji', emojiPick: '😀', emojiMosaic: 'on', light: 'on',
   cells: '6', blurPower: '3', shape: 'rect', feather: '0', area: 'head', maskScale: '1.6', outRes: '1080', audioMode: 'keep' };
 const E = FaceEngine(video, opt);
 const { S, PICKS, fmt, fmt1, nextFrame, seekTo, modelReady, sceneOf, sceneSpan, boxAt, segments, blocks, startOf, endOf, blockAt, remember, flip, hitsAt } = E;
@@ -44,6 +44,8 @@ async function analyze() {
   catch (e) { console.error(e); }
   awake(false); busy(null); places = null; at = -1; $('nextMsg').hidden = true;
   $('sumNote').textContent = r ? (r.stopped ? '중간에 멈춰서 뒷부분은 찾지 않았습니다. ' : '') + `${fmt(S.dur)} 길이의 영상에서 얼굴을 찾는 데 ${fmt(r.seconds)} 걸렸습니다.` : '얼굴을 찾는 중 문제가 생겼습니다. 자세한 설정에서 다시 찾기를 눌러 주세요.';
+  const T = r && S.time, s1 = x => x.toFixed(1); $('timeMsg').hidden = !T;
+  if (T) $('timeMsg').textContent = `지난번 걸린 시간: 영상 읽기 ${s1(T.read)}초${T.how === 'seek' ? '(느린 방식)' : ''} · 얼굴 찾기 ${s1(T.find)}초 · 나머지 ${s1(Math.max(0, T.all - T.read - T.find))}초`;
   await seekTo(0); refresh();
 }
 $('again').onclick = () => { video.pause(); window.scrollTo(0, 0); analyze(); };
@@ -162,14 +164,15 @@ function refreshStyle() {
   const st = opt.maskStyle, b = +opt.blurPower, n = +opt.cells;
   $('baseEmoji').hidden = st !== 'emoji';
   $('baseEmoji').replaceChildren(...PICKS.concat('mix').map(v => { const e = emoBtn(v === 'mix' ? '' : v, opt.emojiPick === v, '모두 다르게', () => { opt.emojiPick = v; refresh(); }, $('baseEmoji')); return e; }));
-  $('cellOpt').hidden = st === 'blur'; $('blurOpt').hidden = st !== 'blur';
+  $('underOpt').hidden = st !== 'emoji'; $('cellOpt').hidden = st === 'blur' || (st === 'emoji' && opt.emojiMosaic === 'off'); $('blurOpt').hidden = st !== 'blur';
   $('scaleVal').textContent = `${Math.round(opt.maskScale * 100)}%`; $('cellVal').textContent = `${n}칸`; $('blurVal').textContent = ['', '약하게', '조금 약하게', '보통', '강하게', '아주 강하게'][b];
-  const weak = (st === 'mosaic' && n > 8) || (st === 'blur' && b < 3); $('weakMsg').hidden = !weak;
-  $('weakMsg').textContent = st === 'blur' ? '이 정도 블러는 아는 사람이 알아볼 수 있습니다. 보통 이상으로 하세요.' : '칸이 잘아서 아는 사람이 알아볼 수 있습니다. 8칸 이하로 하세요.';
+  const bare = st === 'emoji' && opt.emojiMosaic === 'off', weak = bare || (st === 'mosaic' && n > 8) || (st === 'blur' && b < 3); $('weakMsg').hidden = !weak;
+  $('weakMsg').textContent = bare ? '이모지 모양에 따라 얼굴 가장자리가 조금 보일 수 있습니다.' : st === 'blur' ? '이 정도 블러는 아는 사람이 알아볼 수 있습니다. 보통 이상으로 하세요.' : '칸이 잘아서 아는 사람이 알아볼 수 있습니다. 8칸 이하로 하세요.';
 }
 for (const id of ['maskScale', 'cells', 'blurPower']) $(id).addEventListener('input', e => { opt[id] = e.target.value; refreshStyle(); if (!S.busy) render(); });
-for (const e of document.querySelectorAll('input[name=maskStyle],input[name=audioMode],input[name=outRes]')) e.onchange = () => { opt[e.name] = e.value; if (e.name === 'maskStyle') refresh(); };
-for (const e of document.querySelectorAll('input[name=care]')) e.onchange = () => { opt.interval = e.value; };
+for (const e of document.querySelectorAll('input[name=maskStyle],input[name=emojiMosaic],input[name=audioMode],input[name=outRes]')) e.onchange = () => { opt[e.name] = e.value; if (e.name === 'maskStyle' || e.name === 'emojiMosaic') refresh(); };
+function setCare(v) { opt.interval = v; opt.light = v === '0.2' ? 'on' : 'off'; }   // 보통: 0.2초마다 보되 한 번 걸러 한 번은 가볍게
+for (const e of document.querySelectorAll('input[name=care]')) e.onchange = () => setCare(e.value);
 
 /* ---------- 새 영상 만들기 ---------- */
 $('make').onclick = async () => {
@@ -186,8 +189,8 @@ $('back').onclick = () => { $('resultVideo').pause(); $('done').hidden = true; $
 $('save').onclick = async () => { if (!S.result) return; $('saveMsg').textContent = '저장하는 중'; $('saveMsg').textContent = await E.saveBlob(S.result.blob, E.outName()); };
 
 /* 아티팩트가 새 버전으로 바뀔 때 고른 설정을 돌려준다(영상은 다시 골라야 한다) */
-const hot = window.claude && window.claude.hot, KEYS = ['maskStyle', 'emojiPick', 'cells', 'blurPower', 'maskScale', 'outRes', 'audioMode', 'interval'];
+const hot = window.claude && window.claude.hot, KEYS = ['maskStyle', 'emojiPick', 'emojiMosaic', 'cells', 'blurPower', 'maskScale', 'outRes', 'audioMode', 'interval'];
 if (hot && hot.snapshot) hot.snapshot(() => Object.fromEntries(KEYS.map(k => [k, opt[k]])));
-if (hot && hot.ready) hot.ready(d => { for (const k of KEYS) if (d && typeof d[k] === 'string') { opt[k] = d[k]; if ($(k)) $(k).value = d[k]; const r = document.querySelector(`input[name="${k === 'interval' ? 'care' : k}"][value="${CSS.escape(d[k])}"]`); if (r) r.checked = true; } refreshStyle(); });
+if (hot && hot.ready) hot.ready(d => { for (const k of KEYS) if (d && typeof d[k] === 'string') { opt[k] = d[k]; if ($(k)) $(k).value = d[k]; const r = document.querySelector(`input[name="${k === 'interval' ? 'care' : k}"][value="${CSS.escape(d[k])}"]`); if (r) r.checked = true; } setCare(opt.interval); refreshStyle(); });
 refreshStyle();
 })();
