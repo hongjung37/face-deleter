@@ -32,6 +32,14 @@ SHEET = """async n => { const S = window.__faceTool, v = document.getElementById
     const x = i % cols * w, y = Math.floor(i / cols) * h; g.drawImage(view, x, y, w, h); g.fillStyle = '#000'; g.fillRect(x, y, 62, 24); g.fillStyle = '#fff'; g.fillText(T[i].toFixed(2), x + 6, y + 18); }
   return c.toDataURL('image/jpeg', 0.85); }"""
 
+# 저장한 영상이 미리보기와 같은 프레임에 같은 가림을 그렸는지 본다. 전환 직전·직후에서 가림이 한 프레임만 밀려도 얼굴이 드러난다
+SAME = """async () => { const S = window.__faceTool, f = 1 / S.fps, r = document.createElement('video'); r.muted = true; r.src = S.result.url; await new Promise((ok, no) => { r.onloadeddata = ok; r.onerror = no; });
+  const T = [0.5 * f, ...[0.2, 0.4, 0.6, 0.8].map(k => (Math.floor(S.dur * k / f) + 0.5) * f), ...S.scenes.flatMap(c => [c - 0.5 * f, c + 0.5 * f])], W = 96, H = Math.round(96 * S.H / S.W), mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; return [c, g]; };
+  const [a, ag] = mk(W, H), [b, bg] = mk(W, H), [full, fg] = mk(S.W, S.H), at = (v, t) => new Promise(ok => { v.requestVideoFrameCallback((n, m) => ok(m.mediaTime)); v.currentTime = t; }), out = [];
+  for (const t of T) { const m = await Promise.race([at(document.getElementById('src'), t), new Promise(ok => setTimeout(() => ok(S.frameT), 1500))]); S.api.paintFrame(fg, S.W, m, false); ag.drawImage(full, 0, 0, W, H); await Promise.race([at(r, t), new Promise(ok => setTimeout(ok, 1500))]); bg.drawImage(r, 0, 0, W, H);
+    const x = ag.getImageData(0, 0, W, H).data, y = bg.getImageData(0, 0, W, H).data; let s = 0; for (let i = 0; i < x.length; i++) s += Math.abs(x[i] - y[i]); out.push([+t.toFixed(2), +(s / (W * H * 3)).toFixed(1)]); }
+  return { how: S.result.how, frames: S.result.frames, seconds: +S.result.seconds.toFixed(1), diff: out }; }"""
+
 
 async def main():
     from playwright.async_api import async_playwright
@@ -66,6 +74,8 @@ async def main():
         if A.export:
             await pg.click('#export'); await pg.wait_for_function("window.__faceTool.busy === null && (!document.getElementById('result').hidden || /못했|않습니다/.test(document.getElementById('exportMsg').textContent))", timeout=int(s['duration'] * 6000 + 120000))
             print(await pg.inner_text('#exportMsg'))
+            q = await pg.evaluate(SAME); bad = [t for t, d in q['diff'] if d > 8]
+            print('저장 방식:', {'frames': '프레임 단위', 'record': '녹화'}[q['how']], '· 프레임', q['frames'], '·', q['seconds'], '초 · 미리보기와 차이 최대', max(d for _, d in q['diff']), '· 어긋난 곳:', bad or '없음')
             async with pg.expect_download() as d: await pg.click('#save')
             f = await d.value; path = OUT / f.suggested_filename; await f.save_as(path); print('저장한 영상:', path)
         print('오류:', errors or '없음'); await b.close()

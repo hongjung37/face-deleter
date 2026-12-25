@@ -311,7 +311,7 @@ button,select,input{font:inherit;color:inherit}
         </select></div>
       <div class="row">
         <button class="btn primary" id="export" type="button" disabled>가린 영상 만들기</button>
-        <span class="note" id="exportMsg">영상 길이만큼 시간이 걸립니다.</span>
+        <span class="note" id="exportMsg">만드는 동안 이 탭을 열어 두세요.</span>
       </div>
       <progress id="exportBar" max="1" value="0" hidden></progress>
       <div id="result" hidden>
@@ -326,6 +326,8 @@ button,select,input{font:inherit;color:inherit}
 </main>
 
 <script src="vendor/face-api.js"></script>
+<script src="vendor/mediabunny.js"></script>
+<script src="engine.js"></script>
 <script src="app.js"></script>
 <script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('select,input[type=range]:not(#seek)').forEach(e=>{was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
 </body>

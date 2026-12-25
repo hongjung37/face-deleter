@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>얼굴 가림 도우미 모바일</title>
+<meta name="claude:search" content="휴대폰에서 영상 속 얼굴을 자동으로 찾아 이모지, 모자이크, 블러로 가려 주는 도구. 영상을 고르면 바로 얼굴을 찾고, 얼굴을 눌러 가리거나 보이게 한 뒤 새 영상으로 저장한다. 모든 처리는 휴대폰 안에서 이뤄진다. 초상권 보호, 얼굴 모자이크 앱, face blur, video anonymizer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* 배치: 위에는 늘 보이는 영상, 가운데는 누르는 조작, 아래에는 늘 보이는 저장 버튼. 한 손으로 쓰는 세로 화면 기준. 색은 PC 화면과 같다. */
+:root{color-scheme:light;--bg:#f2f5f0;--surface:#fff;--ink:#17211c;--muted:#55645b;--line:#d3dbd2;--accent:#1f6b4f;--accent-ink:#fff;--soft:#dcebe2;--warn:#a84a15;--stage:#0f1512;
+--display:"Gowun Dodum","Noto Sans KR",sans-serif;--body:"IBM Plex Sans KR","Noto Sans KR",sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0e1411;--surface:#171f1b;--ink:#e6ece7;--muted:#9aa99f;--line:#2a352f;--accent:#62c79c;--accent-ink:#06180f;--soft:#1d3a2e;--warn:#f0a064;--stage:#060908}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0e1411;--surface:#171f1b;--ink:#e6ece7;--muted:#9aa99f;--line:#2a352f;--accent:#62c79c;--accent-ink:#06180f;--soft:#1d3a2e;--warn:#f0a064;--stage:#060908}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 var(--body);word-break:keep-all;overflow-wrap:anywhere}
+[hidden]{display:none!important}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.page{max-width:560px;margin:0 auto}
+.btn{min-height:48px;padding:0 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);font-weight:500}
+.btn.main{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.start{min-height:100vh;min-height:100svh;display:flex;flex-direction:column;padding:28px 20px 24px;gap:20px}
+.start h1{font:400 34px/1.15 var(--display);margin:0;text-wrap:balance}
+.start p{margin:0;color:var(--muted)}
+.start svg{width:100%;height:auto;max-height:46svh;border-radius:18px;display:block}
+.start .end{margin-top:auto;display:flex;flex-direction:column;gap:12px}
+.start .btn.main{min-height:58px;font-size:18px}
+.start small{color:var(--muted);font-size:14px}
+</style>
+<main class="page start" id="start">
+  <h1>얼굴 가림 도우미</h1>
+  <svg viewBox="0 0 360 250" role="img" aria-label="세 아이의 얼굴이 이모지와 모자이크로 가려진 그림">
+    <rect width="360" height="250" fill="#1f6b4f"/><rect x="22" y="20" width="316" height="128" rx="6" fill="#2c7e60"/>
+    <path d="M44 48h70M44 64h112M44 80h52" stroke="#a9d8c2" stroke-width="4" stroke-linecap="round"/><circle cx="296" cy="56" r="16" fill="none" stroke="#a9d8c2" stroke-width="4"/>
+    <rect y="214" width="360" height="36" fill="#d9b27c"/>
+    <path d="M34 250c0-46 16-64 46-64s46 18 46 64z" fill="#f2c14e"/><path d="M134 250c0-46 16-64 46-64s46 18 46 64z" fill="#f7f4ea"/><path d="M234 250c0-46 16-64 46-64s46 18 46 64z" fill="#6aa7d8"/>
+    <circle cx="80" cy="146" r="40" fill="#ffd34d"/><path d="M66 138q4-7 9 0M86 138q4-7 9 0M62 152q18 22 36 0z" fill="#5b3a10" stroke="#5b3a10" stroke-width="3" stroke-linejoin="round"/>
+    <g id="mos"><path d="M142 108h76v76h-76z" fill="#d8a583"/><path d="M142 108h19v19h-19zM199 108h19v19h-19zM161 108h38v19h-38z" fill="#3b2a22"/><path d="M142 127h19v19h-19zM199 146h19v19h-19z" fill="#8a6250"/><path d="M161 127h19v19h-19zM180 146h19v19h-19zM161 165h19v19h-19z" fill="#e7bd9e"/><path d="M199 127h19v19h-19zM142 165h19v19h-19z" fill="#b98468"/><path d="M180 165h19v19h-19z" fill="#c4776a"/></g>
+    <circle cx="280" cy="146" r="40" fill="#ffd34d"/><path d="M256 134h20v12h-20zM284 134h20v12h-20zM276 139h8" fill="#222b2a" stroke="#222b2a" stroke-width="3"/><path d="M264 160q16 12 32 0" fill="none" stroke="#5b3a10" stroke-width="4" stroke-linecap="round"/>
+  </svg>
+  <p>영상을 고르면 얼굴을 찾아 가려 줍니다. 보여도 되는 사람은 눌러서 빼면 됩니다.</p>
+  <div class="end">
+    <p id="startMsg" role="status" hidden></p>
+    <button class="btn main" id="pick" type="button">영상 고르기</button>
+    <small>영상은 이 휴대폰 밖으로 나가지 않습니다. 긴 영상은 오래 걸리니 짧은 영상부터 해 보세요.</small>
+  </div>
+</main>
+<input type="file" id="file" accept="video/*" hidden>
+
+<style>
+.work{padding-bottom:104px}
+.stage{position:sticky;top:0;z-index:2;background:var(--stage);color:#e6ece7}
+.bar{display:flex;align-items:center;gap:10px;padding:6px 8px 6px 16px;font-size:14px;color:#a9b8ae}
+.bar b{flex:1;font-weight:500;color:#e6ece7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stage button{background:#1c2622;border:1px solid #34413a;color:#e6ece7;border-radius:10px;min-height:44px;padding:0 14px;font-size:14px;font-weight:500}
+#view{display:block;margin:0 auto;max-width:100%;max-height:44vh;max-height:44svh;touch-action:manipulation}
+#view.move{touch-action:none}
+.trans{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;padding:8px 12px 10px}
+#strip{width:100%;height:44px;border-radius:8px;background:#1a231f;touch-action:none;display:block}
+#clock{font-size:13px;color:#a9b8ae;font-variant-numeric:tabular-nums;text-align:right;min-width:42px}
+#play{min-width:60px}
+</style>
+<main class="page work" id="work" hidden>
+  <section class="stage" aria-label="영상">
+    <div class="bar"><b id="fileName"></b><button id="another" type="button">다른 영상</button></div>
+    <canvas id="view" width="640" height="360"></canvas>
+    <div class="trans"><button id="play" type="button">재생</button><canvas id="strip" width="900" height="132" role="slider" tabindex="0" aria-label="재생 위치" aria-valuemin="0"></canvas><span id="clock">0:00</span></div>
+  </section>
+
+  <style>
+  .sec{padding:18px 16px 0;display:flex;flex-direction:column;gap:12px}
+  .sec h2{font-size:17px;line-height:1.3;margin:0;font-weight:600}
+  .sec p{margin:0;color:var(--muted);font-size:15px}
+  .sec p.warn{color:var(--warn)}
+  progress{width:100%;height:12px;accent-color:var(--accent)}
+  .roll{display:flex;gap:10px;overflow-x:auto;margin:0 -16px;padding:4px 16px 8px;scrollbar-width:none}
+  .roll::-webkit-scrollbar{display:none}
+  .face{flex:none;width:76px;padding:4px 4px 6px;border:2px solid transparent;border-radius:14px;background:none;font-size:13px;line-height:1.3;text-align:center}
+  .face canvas{width:64px;height:64px;border-radius:50%;display:block;margin:0 auto 5px;background:var(--line)}
+  .face i{display:block;font-style:normal;font-weight:600;color:var(--accent)}
+  .face.open i{color:var(--warn)}.face.open canvas{outline:3px dashed var(--warn);outline-offset:-3px}
+  .face[aria-pressed="true"]{border-color:var(--accent);background:var(--soft)}
+  .two{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px}
+  .sel{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:12px}
+  .sel .who{display:flex;align-items:baseline;gap:10px;font-variant-numeric:tabular-nums}
+  .sel .who b{font-size:17px;font-weight:600}.sel .who span{color:var(--muted);font-size:14px;flex:1}
+  .sel .who button{border:0;background:none;min-height:44px;margin:-10px -8px -10px 0;padding:0 8px;color:var(--muted)}
+  .emo{flex:none;width:52px;height:52px;border:2px solid transparent;border-radius:14px;background:var(--surface);font-size:28px;line-height:1;padding:0}
+  .sel .emo{background:var(--bg)}
+  .emo.base{width:auto;padding:0 14px;font-size:15px}
+  .emo[aria-pressed="true"]{border-color:var(--accent);background:var(--soft)}
+  .sel .roll{margin:0 -14px;padding:2px 14px 4px}
+  .seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);border:1px solid var(--line);border-radius:12px;background:var(--surface);overflow:hidden}
+  .seg label{position:relative;display:grid;place-items:center;min-height:48px;padding:0 6px;font-weight:500;text-align:center;cursor:pointer}
+  .seg input{position:absolute;inset:0;opacity:0;margin:0}
+  .seg label:has(input:checked){background:var(--accent);color:var(--accent-ink)}
+  .seg label:has(input:focus-visible){outline:3px solid var(--ink);outline-offset:-4px;border-radius:12px}
+  </style>
+  <section class="sec" id="busyBox" hidden>
+    <h2 id="busyTitle">얼굴을 찾고 있습니다</h2>
+    <progress id="busyBar" max="1" value="0"></progress>
+    <p id="busyMsg" role="status">준비하고 있습니다</p>
+    <p>이 화면을 켜 두세요. 다른 앱으로 넘어가면 멈출 수 있습니다.</p>
+    <button class="btn" id="stop" type="button">중단</button>
+  </section>
+
+  <div id="edit" hidden>
+    <section class="sec">
+      <h2 id="sum"></h2>
+      <p id="sumNote"></p>
+      <div class="roll" id="faces" role="group" aria-label="찾은 사람"></div>
+      <div class="sel" id="selBox" hidden>
+        <div class="who"><b id="selWho"></b><span id="selSpan"></span><button id="selClose" type="button">닫기</button></div>
+        <div class="two"><button class="btn main" id="selAll" type="button"></button><button class="btn" id="selHere" type="button"></button></div>
+        <div class="roll" id="selEmoji" role="group" aria-label="이 사람의 이모지"></div>
+        <div class="seg" id="selSpanSeg" role="radiogroup" aria-label="가릴 시간">
+          <label><input type="radio" name="span" id="spanNear" value="near">앞뒤 2초</label><label><input type="radio" name="span" id="spanAll" value="all">영상 전체</label>
+        </div>
+      </div>
+      <div class="two">
+        <button class="btn" id="add" type="button">직접 가리기</button>
+        <button class="btn" id="undo" type="button">되돌리기</button>
+      </div>
+      <button class="btn" id="next" type="button"></button>
+      <p id="nextMsg" role="status" hidden></p>
+    </section>
+
+    <section class="sec">
+      <h2>가리는 방식</h2>
+      <div class="seg" role="radiogroup" aria-label="가리는 방식">
+        <label><input type="radio" name="maskStyle" id="stE" value="emoji" checked>이모지</label><label><input type="radio" name="maskStyle" id="stM" value="mosaic">모자이크</label><label><input type="radio" name="maskStyle" id="stB" value="blur">블러</label>
+      </div>
+      <div class="roll" id="baseEmoji" role="group" aria-label="모두에게 쓸 이모지"></div>
+      <p class="warn" id="weakMsg" hidden></p>
+    </section>
+
+    <style>
+    details{margin:18px 16px 0;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+    summary{min-height:52px;padding:14px 16px;font-weight:500;cursor:pointer}
+    .opts{padding:2px 16px 18px;display:flex;flex-direction:column;gap:16px}
+    .opts .seg{background:var(--bg)}
+    .opt{display:flex;flex-direction:column;gap:6px;font-size:15px}
+    .opt>span{display:flex;justify-content:space-between;color:var(--muted)}
+    .opt input[type=range]{width:100%;height:36px;accent-color:var(--accent)}
+    .opts p{margin:0;color:var(--muted);font-size:14px}
+    </style>
+    <details id="weakBox" hidden>
+      <summary id="weakSum"></summary>
+      <div class="opts"><p>얼굴이 아니라고 보고 가리지 않은 곳입니다. 얼굴이 맞으면 눌러서 가려 주세요.</p><div class="roll" id="weaks" role="group" aria-label="걸러낸 후보"></div></div>
+    </details>
+    <details>
+      <summary>자세한 설정</summary>
+      <div class="opts">
+        <label class="opt"><span>가림 크기<output id="scaleVal"></output></span><input type="range" id="maskScale" min="1.1" max="2.4" step="0.1" value="1.6"></label>
+        <label class="opt" id="cellOpt"><span>모자이크 칸<output id="cellVal"></output></span><input type="range" id="cells" min="3" max="12" step="1" value="6"></label>
+        <label class="opt" id="blurOpt"><span>블러 강도<output id="blurVal"></output></span><input type="range" id="blurPower" min="1" max="5" step="1" value="3"></label>
+        <div class="opt"><span>저장할 때 소리</span><div class="seg" role="radiogroup" aria-label="저장할 때 소리"><label><input type="radio" name="audioMode" id="auK" value="keep" checked>그대로</label><label><input type="radio" name="audioMode" id="auM" value="mute">빼기</label></div></div>
+        <div class="opt"><span>저장할 화질</span><div class="seg" role="radiogroup" aria-label="저장할 화질"><label><input type="radio" name="outRes" id="r7" value="720">720p</label><label><input type="radio" name="outRes" id="r10" value="1080" checked>1080p</label><label><input type="radio" name="outRes" id="rS" value="src">원본</label></div></div>
+        <div class="opt"><span>얼굴 찾기</span><div class="seg" role="radiogroup" aria-label="얼굴 찾기"><label><input type="radio" name="care" id="cF" value="0.4">빠르게</label><label><input type="radio" name="care" id="cN" value="0.2" checked>보통</label><label><input type="radio" name="care" id="cS" value="0.1">꼼꼼하게</label></div></div>
+        <button class="btn" id="again" type="button">얼굴 다시 찾기</button>
+        <p>다시 찾으면 지금까지 고친 내용이 사라집니다.</p>
+      </div>
+    </details>
+  </div>
+
+  <style>
+  .foot{position:fixed;inset:auto 0 0;z-index:3;background:var(--bg);border-top:1px solid var(--line)}
+  .foot .page{padding:12px 16px 16px}
+  .foot .btn{width:100%;min-height:56px;font-size:18px}
+  .done{position:fixed;inset:0;z-index:5;background:var(--bg);overflow:auto}
+  .done .page{min-height:100%;display:flex;flex-direction:column;gap:14px;padding:24px 16px}
+  .done h2{font:400 28px/1.2 var(--display);margin:0}
+  .done video{width:100%;max-height:56svh;border-radius:14px;background:#000}
+  .done p{margin:0;color:var(--muted)}
+  .done .btn.main{min-height:58px;font-size:18px}
+  </style>
+  <div class="foot" id="foot" hidden><div class="page"><button class="btn main" id="make" type="button">가린 영상 만들기</button></div></div>
+</main>
+<section class="done" id="done" aria-label="완성" hidden><div class="page">
+  <h2>완성했습니다</h2>
+  <video id="resultVideo" controls playsinline></video>
+  <p id="doneInfo"></p>
+  <p>올리기 전에 처음부터 끝까지 한 번 봐 주세요. 놓친 얼굴이 있을 수 있습니다.</p>
+  <button class="btn main" id="save" type="button">휴대폰에 저장</button>
+  <p id="saveMsg" role="status"></p>
+  <button class="btn" id="back" type="button">돌아가서 고치기</button>
+</div></section>
+<style>#src{position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none}</style>
+<video id="src" playsinline muted preload="auto"></video>
+
+<script src="vendor/face-api.js"></script>
+<script src="vendor/mediabunny.js"></script>
+<script src="engine.js"></script>
+<script src="mobile.js"></script>
+</body>
+</html>
