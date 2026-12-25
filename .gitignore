@@ -1,0 +1,13 @@
+# 학생 얼굴이 담긴 영상과 점검 결과는 절대 올리지 않는다
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.webm
+*.MP4
+*.MOV
+tests/out/
+진단기록*.json
+*진단기록.json
+__pycache__/
+node_modules/

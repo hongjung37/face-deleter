@@ -1,0 +1,4 @@
+# 윈도우와 다른 환경에서 줄바꿈 때문에 바뀐 것처럼 보이지 않게 한다
+* text=auto
+*.bat text eol=crlf
+*.bin binary

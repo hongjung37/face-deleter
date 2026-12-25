@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>얼굴 가림 도우미</title>
+<meta name="claude:search" content="영상 속 얼굴을 자동으로 찾아 이모지, 모자이크, 블러, 단색으로 가려 주는 PC용 도구. 영상 파일을 넣고 분석한 뒤 얼굴 목록에서 가림과 공개를 고르고, 놓친 곳은 드래그로 직접 가린 다음 새 영상으로 저장한다. 모든 처리는 브라우저 안에서 이뤄진다. 초상권 보호, 얼굴 모자이크, face blur, video anonymizer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* 배치: 왼쪽 넓은 작업 화면(영상), 오른쪽 좁은 단계별 조작 패널. 칠판 초록 한 가지 강조색. */
+:root{--bg:#f2f5f0;--surface:#fff;--ink:#17211c;--muted:#5b6a61;--line:#d3dbd2;--accent:#1f6b4f;--accent-ink:#fff;--warn:#b0501a;--stage:#0f1512;
+--display:"Gowun Dodum","Malgun Gothic","Apple SD Gothic Neo",sans-serif;--body:"IBM Plex Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0e1411;--surface:#171f1b;--ink:#e6ece7;--muted:#94a399;--line:#2a352f;--accent:#62c79c;--accent-ink:#06180f;--warn:#f0a064;--stage:#060908}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0e1411;--surface:#171f1b;--ink:#e6ece7;--muted:#94a399;--line:#2a352f;--accent:#62c79c;--accent-ink:#06180f;--warn:#f0a064;--stage:#060908}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:400 15px/1.55 var(--body)}
+[hidden]{display:none!important}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;padding:18px 24px 14px;border-bottom:1px solid var(--line)}
+.top h1{font:400 26px/1.2 var(--display);margin:0;text-wrap:balance}
+.top p{margin:0;color:var(--muted);flex:1 1 320px}
+.pill{font-size:12.5px;font-weight:500;padding:3px 10px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.pill.ok{border-color:var(--accent);color:var(--accent)}
+.pill.bad{border-color:var(--warn);color:var(--warn)}
+</style>
+<header class="top">
+  <h1>얼굴 가림 도우미</h1>
+  <p>영상은 이 PC 밖으로 나가지 않습니다. 얼굴 찾기와 저장 모두 이 브라우저 안에서 처리합니다.</p>
+  <span class="pill" id="modelPill">검출 모델 준비 중</span>
+</header>
+
+<style>
+.work{display:grid;grid-template-columns:minmax(0,1fr) 372px;gap:20px;padding:20px 24px 32px;align-items:start}
+@media (max-width:900px){.work{grid-template-columns:minmax(0,1fr);padding:16px}}
+.stage{background:var(--stage);border-radius:10px;overflow:hidden;color:#e6ece7;min-width:0}
+.drop{display:flex;flex-direction:column;align-items:flex-start;gap:14px;padding:44px 40px;min-height:420px;justify-content:center;border:2px dashed transparent}
+.drop.over{border-color:#62c79c}
+.drop h2{font:400 22px/1.3 var(--display);margin:0}
+.drop ol{margin:0;padding-left:20px;color:#a9b8ae;display:flex;flex-direction:column;gap:4px}
+.drop small{color:#8a998f}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:8px 14px;cursor:pointer;font-weight:500}
+.btn:hover:not(:disabled){border-color:var(--accent)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.stage .btn{background:#1c2622;border-color:#34413a;color:#e6ece7}
+.stage .btn.primary{background:#62c79c;border-color:#62c79c;color:#06180f}
+.canvasWrap{display:flex;justify-content:center;background:#000}
+#view{display:block;max-width:100%;max-height:66vh;width:auto;height:auto;cursor:crosshair;touch-action:none}
+.transport{display:flex;align-items:center;gap:12px;padding:10px 14px 4px}
+.transport input[type=range]{flex:1;min-width:0;accent-color:#62c79c}
+#clock{font-variant-numeric:tabular-nums;font-size:13px;color:#a9b8ae;white-space:nowrap}
+#strip{display:block;width:calc(100% - 28px);height:38px;margin:4px 14px 0;border-radius:4px;background:#1a231f}
+#strip{cursor:pointer;touch-action:none}
+.overlapRow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 14px 0;font-size:13px;color:#e6ece7;font-variant-numeric:tabular-nums}
+.overlapRow i{width:14px;height:5px;border-radius:2px;background:#ffd34d}
+.overlapRow i.cut{width:3px;height:14px;margin:0 5px 0 6px;background:#9db8ff}
+.overlapRow span{flex:1 1 260px}
+.overlapRow .btn{padding:5px 11px;font-size:13px}
+.editBar{display:flex;flex-direction:column;gap:10px;margin:12px 14px 0;padding:10px 12px;border:1px solid #34413a;border-radius:8px;background:#141c18}
+.editInfo{display:flex;flex-direction:column;flex:1 1 170px;min-width:0;font-size:13px;line-height:1.4;color:#a9b8ae;font-variant-numeric:tabular-nums}
+.editInfo b{color:#e6ece7;font-weight:600;font-size:14px}
+.editTop{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
+.editBtns{display:flex;flex-wrap:wrap;gap:6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;max-height:112px;overflow:auto}
+.chip{display:flex;align-items:stretch;border:1px solid #3f7c62;border-radius:8px;overflow:hidden;font-size:13px;font-variant-numeric:tabular-nums;background:#1b3329}
+.chip.off{border:1px dashed #8a6546;background:transparent;color:#a9b8ae}
+.chip.now{outline:2px solid #e6ece7;outline-offset:-1px}
+.chip button{border:0;background:none;color:inherit;padding:5px 9px;cursor:pointer}
+.chip .sw{font-weight:600;color:#7fe0b6;border-left:1px solid #2f4a3e}
+.chip.off .sw{color:#f0a064;border-left-color:#4a3a2c}
+.chip button:hover:not(:disabled){background:rgba(255,255,255,.08)}
+.chip button:disabled{cursor:not-allowed;opacity:.5}
+.editBtns .btn{padding:6px 11px;font-size:13.5px}
+.hint{margin:0;padding:8px 14px 14px;font-size:13px;color:#a9b8ae}
+.fileRow{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid #24302a;font-size:13px;color:#a9b8ae}
+.fileRow b{color:#e6ece7;font-weight:500;overflow-wrap:anywhere}
+#src{position:absolute;width:2px;height:2px;opacity:0;pointer-events:none}
+</style>
+<main class="work">
+  <section class="stage" aria-label="작업 화면">
+    <div class="drop" id="drop">
+      <h2>가릴 영상을 여기에 끌어다 놓으세요</h2>
+      <ol>
+        <li>영상을 넣고 <b>얼굴 찾기</b>를 누릅니다.</li>
+        <li>찾은 사람은 모두 머리가 가려진 상태로 시작합니다. 공개할 사람은 골라서 풀고, 필요하면 나온 구간마다 따로 켜고 끕니다.</li>
+        <li>놓친 곳은 화면을 드래그해 직접 가린 뒤 <b>가린 영상 만들기</b>를 누릅니다.</li>
+      </ol>
+      <button class="btn primary" id="pick" type="button">영상 파일 선택</button>
+      <input type="file" id="file" accept="video/*" hidden>
+      <small>MP4(H.264) 영상을 권장합니다. 크롬이나 엣지에서 가장 잘 동작합니다.</small>
+    </div>
+    <div id="player" hidden>
+      <div class="fileRow"><b id="fileName"></b><span id="fileMeta"></span><button class="btn" id="another" type="button">다른 영상</button></div>
+      <div class="canvasWrap"><canvas id="view" width="1280" height="720"></canvas></div>
+      <div class="transport">
+        <button class="btn" id="play" type="button">재생</button>
+        <button class="btn" id="prevF" type="button" aria-label="이전 프레임" title="이전 프레임">◀</button>
+        <button class="btn" id="nextF" type="button" aria-label="다음 프레임" title="다음 프레임">▶</button>
+        <input type="range" id="seek" min="0" max="1" step="0.01" value="0" aria-label="재생 위치">
+        <span id="clock">0:00 / 0:00</span>
+      </div>
+      <canvas id="strip" width="1200" height="76" aria-label="얼굴이 나온 구간"></canvas>
+      <div class="overlapRow" id="sceneRow" hidden>
+        <i class="cut" aria-hidden="true"></i><span id="sceneMsg"></span>
+        <button class="btn" id="sceneOff" type="button">이 장면 모두 끄기</button>
+        <button class="btn" id="prevSc" type="button" title="이전 장면의 첫 프레임으로">이전 장면</button>
+        <button class="btn" id="nextSc" type="button" title="다음 장면의 첫 프레임으로">다음 장면</button>
+      </div>
+      <div class="overlapRow" id="overlapRow" hidden>
+        <i aria-hidden="true"></i><span id="overlapMsg"></span>
+        <button class="btn" id="prevOv" type="button">이전 겹침</button>
+        <button class="btn" id="nextOv" type="button">다음 겹침</button>
+      </div>
+      <div class="editBar idle" id="editBar" role="group" aria-label="선택한 가림 편집">
+        <div class="editTop">
+          <div class="editInfo"><b id="editWho">선택한 가림 없음</b><span id="editSpan">화면의 가림이나 오른쪽 목록에서 고르세요.</span></div>
+          <div class="editBtns">
+            <button class="btn" id="editTog" type="button" disabled>모든 구간 끄기</button>
+            <button class="btn" id="resetSpan" type="button" disabled title="자른 자리와 끈 구간을 모두 없앱니다">구간 초기화</button>
+            <button class="btn" id="undo" type="button" disabled title="Ctrl+Z">되돌리기</button>
+          </div>
+        </div>
+        <div class="chips" id="chips" role="group" aria-label="나온 구간" hidden></div>
+        <div class="editBtns" id="editActs" hidden>
+          <button class="btn primary" id="togBlock" type="button" disabled>이 구간 끄기</button>
+          <button class="btn" id="cut" type="button" disabled title="지금 화면에서 구간을 둘로 나눕니다. 나눈 뒤 한쪽만 끌 수 있습니다">여기서 자르기</button>
+          <button class="btn" id="offBefore" type="button" disabled title="이 구간의 처음부터 지금 화면 직전까지 끕니다. 다른 구간은 그대로입니다">앞부분 끄기</button>
+          <button class="btn" id="offAfter" type="button" disabled title="지금 화면부터 이 구간 끝까지 끕니다. 다른 구간은 그대로입니다">뒷부분 끄기</button>
+          <button class="btn" id="extend" type="button" hidden title="가장 가까운 구간의 가림을 지금 화면까지 늘립니다">가까운 가림을 여기까지 늘리기</button>
+        </div>
+      </div>
+      <p class="hint">가림을 클릭해 고르면 나온 구간마다 따로 켜고 끌 수 있습니다. 한 구간의 일부만 끄려면 여기서 자르기로 나누세요. 겹친 곳은 다시 클릭하면 다음 것이 선택됩니다. 놓친 곳은 화면을 드래그해 직접 가리세요.</p>
+    </div>
+    <video id="src" playsinline preload="auto"></video>
+  </section>
+
+  <style>
+  .panel{display:flex;flex-direction:column;gap:14px;min-width:0}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+  .card h2{font:600 15px/1.3 var(--body);margin:0;display:flex;gap:8px;align-items:baseline}
+  .card h2 i{font-style:normal;font-size:12px;font-weight:600;color:var(--accent);font-variant-numeric:tabular-nums}
+  .field{display:grid;grid-template-columns:104px minmax(0,1fr);align-items:center;gap:8px;font-size:14px}
+  .field label{color:var(--muted)}
+  .field select,.field input[type=range]{width:100%;min-width:0}
+  .field select{border:1px solid var(--line);background:var(--surface);border-radius:6px;padding:5px 8px}
+  .field input[type=range]{accent-color:var(--accent)}
+  .slide{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center}
+  .slide output{font-size:13px;color:var(--muted);min-width:34px;text-align:right;font-variant-numeric:tabular-nums}
+  .note{margin:0;font-size:13px;color:var(--muted)}
+  .note.warn{color:var(--warn)}
+  progress{width:100%;height:8px;accent-color:var(--accent)}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .faces{display:flex;flex-direction:column;gap:6px;max-height:320px;overflow:auto;margin:0;padding:0;list-style:none}
+  .faces li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:4px;border-radius:8px;border:1px solid transparent}
+  .faces li.sceneHead{padding:8px 4px 4px;border-radius:0;border:0;border-top:1px solid var(--line);font-size:13px;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}
+  .faces li.sceneHead:first-child{border-top:0;padding-top:2px}
+  .faces li.sceneHead .pick{display:block;color:inherit;font-weight:inherit}
+  .faces li.sel{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
+  .pick{display:grid;grid-template-columns:44px minmax(0,1fr);gap:10px;align-items:center;padding:0;border:0;background:none;text-align:left;cursor:pointer;border-radius:6px}
+  .faces li:hover{border-color:var(--line)}
+  .faces canvas{width:44px;height:44px;border-radius:6px;background:var(--line);cursor:pointer}
+  .faces .who{font-size:13.5px;line-height:1.3}
+  .faces .who span{display:block;color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
+  .tog{border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink);border-radius:999px;padding:3px 12px;font-size:12.5px;font-weight:600;cursor:pointer}
+  .tog.open{background:transparent;border-color:var(--warn);color:var(--warn)}
+  details summary{cursor:pointer;font-size:14px;font-weight:500;color:var(--muted)}
+  details .note{margin:6px 0}
+  .transport .btn{padding:8px 10px}
+  #result video{width:100%;border-radius:8px;background:#000}
+  </style>
+  <aside class="panel" aria-label="조작 패널">
+    <section class="card">
+      <h2><i>1</i>얼굴 찾기</h2>
+      <div class="field"><label for="finder">찾는 기준</label>
+        <select id="finder">
+          <option value="head" selected>머리 (등 돌린 사람도)</option>
+          <option value="face">얼굴만</option>
+        </select></div>
+      <div class="field"><label for="precision">정밀도</label>
+        <select id="precision">
+          <option value="fast">빠름 (가까운 얼굴 위주)</option>
+          <option value="normal" selected>보통 (교실 전경)</option>
+          <option value="fine">정밀 (멀리 있는 작은 얼굴, 느림)</option>
+        </select></div>
+      <div class="field"><label for="interval">분석 간격</label>
+        <select id="interval">
+          <option value="frame">매 프레임 (가장 정확, 느림)</option>
+          <option value="0.1">0.1초마다 (움직임 많음)</option>
+          <option value="0.2" selected>0.2초마다</option>
+          <option value="0.4">0.4초마다 (빠르게 훑기)</option>
+        </select></div>
+      <div class="field"><label for="sens">민감도</label><input type="range" id="sens" min="1" max="5" step="1" value="3"></div>
+      <div class="field"><label for="follow">놓쳐도 따라가기</label>
+        <select id="follow">
+          <option value="0">끔</option>
+          <option value="1" selected>1초까지</option>
+          <option value="3">3초까지</option>
+        </select></div>
+      <div class="field"><label for="fpFilter">오탐 거르기</label>
+        <select id="fpFilter">
+          <option value="off">끔 (잡힌 것은 모두 가림)</option>
+          <option value="normal" selected>보통</option>
+          <option value="strong">강하게</option>
+        </select></div>
+      <div class="row">
+        <button class="btn primary" id="analyze" type="button" disabled>얼굴 찾기</button>
+        <span class="note" id="analyzeMsg">영상을 먼저 넣어 주세요.</span>
+      </div>
+      <progress id="analyzeBar" max="1" value="0" hidden></progress>
+    </section>
+
+    <section class="card">
+      <h2><i>2</i>가리는 방식</h2>
+      <div class="field"><label for="maskStyle">방식</label>
+        <select id="maskStyle">
+          <option value="emoji" selected>이모지</option>
+          <option value="mosaic">모자이크</option>
+          <option value="blur">블러</option>
+          <option value="solid">단색</option>
+        </select></div>
+      <div class="field" id="emojiField"><label for="emojiPick">이모지</label>
+        <select id="emojiPick">
+          <option selected>😀</option>
+          <option value="mix">사람마다 다르게</option><option>😎</option><option>🥳</option><option>🤗</option><option>😺</option><option>🐻</option><option>🐼</option><option>🐰</option>
+        </select></div>
+      <div class="field" id="emojiMosaicField"><label for="emojiMosaic">이모지 아래</label>
+        <select id="emojiMosaic">
+          <option value="on" selected>모자이크도 함께</option>
+          <option value="off">이모지만</option>
+        </select></div>
+      <div class="field" id="cellField"><label for="cells">모자이크 칸</label>
+        <div class="slide"><input type="range" id="cells" min="3" max="12" step="1" value="6" aria-describedby="styleWarn"><output id="cellVal" for="cells">6칸</output></div></div>
+      <div class="field" id="blurField" hidden><label for="blurPower">블러 강도</label>
+        <div class="slide"><input type="range" id="blurPower" min="1" max="5" step="1" value="3" aria-describedby="styleWarn"><output id="blurVal" for="blurPower">보통</output></div></div>
+      <p class="note warn" id="styleWarn" hidden></p>
+      <div class="field" id="shapeField"><label for="shape">가림 모양</label>
+        <select id="shape">
+          <option value="rect" selected>사각형</option>
+          <option value="round">둥근 사각형</option>
+          <option value="circle">원</option>
+          <option value="oval">타원 (머리 모양)</option>
+        </select></div>
+      <div class="field" id="featherField"><label for="feather" title="안쪽은 그대로 가리고 바깥으로만 부드럽게 번집니다">페더</label>
+        <div class="slide"><input type="range" id="feather" min="0" max="100" step="10" value="0"><output id="featherVal" for="feather">0%</output></div></div>
+      <div class="field"><label for="area">가림 범위</label>
+        <select id="area">
+          <option value="head" selected>머리 전체</option>
+          <option value="face">얼굴만</option>
+        </select></div>
+      <div class="field"><label for="maskScale">가림 크기</label><input type="range" id="maskScale" min="1.1" max="2.4" step="0.1" value="1.6"></div>
+      <div class="field"><label for="manualSpan">직접 가림 구간</label>
+        <select id="manualSpan">
+          <option value="4" selected>지금 앞뒤 2초</option>
+          <option value="10">지금 앞뒤 5초</option>
+          <option value="all">영상 전체</option>
+        </select></div>
+    </section>
+
+    <section class="card">
+      <h2><i>3</i>검수</h2>
+      <p class="note" id="faceSummary">얼굴 찾기를 마치면 여기에 목록이 나옵니다.</p>
+      <ul class="faces" id="faceList"></ul>
+      <ul class="faces" id="manualList"></ul>
+      <details id="weakBox" hidden>
+        <summary id="weakSum">걸러낸 후보</summary>
+        <p class="note">얼굴이 아니라고 판단해 가리지 않은 곳입니다. 얼굴이 맞으면 가림으로 바꾸세요.</p>
+        <ul class="faces" id="weakList"></ul>
+      </details>
+      <div class="row">
+        <button class="btn" id="maskAll" type="button" disabled>모두 다시 가림</button>
+        <button class="btn" id="diag" type="button" disabled title="위치와 점수만 담깁니다. 얼굴 이미지는 들어가지 않습니다.">진단 기록 저장</button>
+      </div>
+      <p class="note" id="diagMsg"></p>
+    </section>
+
+    <section class="card">
+      <h2><i>4</i>가린 영상 만들기</h2>
+      <div class="field"><label for="outRes">해상도</label>
+        <select id="outRes">
+          <option value="1080" selected>1080p 이하</option>
+          <option value="720">720p 이하</option>
+          <option value="src">원본 그대로</option>
+        </select></div>
+      <div class="field"><label for="audioMode">소리</label>
+        <select id="audioMode">
+          <option value="keep" selected>그대로 넣기</option>
+          <option value="mute">빼기 (이름 부르는 소리 보호)</option>
+        </select></div>
+      <div class="row">
+        <button class="btn primary" id="export" type="button" disabled>가린 영상 만들기</button>
+        <span class="note" id="exportMsg">영상 길이만큼 시간이 걸립니다.</span>
+      </div>
+      <progress id="exportBar" max="1" value="0" hidden></progress>
+      <div id="result" hidden>
+        <video id="resultVideo" controls playsinline></video>
+        <div class="row" style="margin-top:8px">
+          <button class="btn primary" id="save" type="button">파일로 저장</button>
+          <span class="note" id="saveMsg"></span>
+        </div>
+      </div>
+    </section>
+  </aside>
+</main>
+
+<script src="vendor/face-api.js"></script>
+<script src="app.js"></script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('select,input[type=range]:not(#seek)').forEach(e=>{was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
