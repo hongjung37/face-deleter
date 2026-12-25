@@ -194,7 +194,22 @@ button{cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}
   <p id="saveMsg" role="status"></p>
   <button class="btn" id="back" type="button">돌아가서 고치기</button>
 </div></section>
-<style>#src{position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none}</style>
+<style>
+/* 접은 폴더블처럼 짧은 화면: 영상을 조금 줄여 조작할 자리를 남긴다 */
+@media (max-width:679px) and (max-height:660px){#view{max-height:32vh;max-height:32svh}.bar{padding-block:0}.trans{padding-block:6px}.sec{padding-top:12px;gap:8px}#sumNote{font-size:14px}.foot .page{padding-block:8px}.foot .btn{min-height:48px}}
+/* 펼친 폴더블과 태블릿: 왼쪽 영상, 오른쪽 조작 */
+@media (min-width:680px){
+  .start{max-width:1000px;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);grid-template-rows:auto auto auto;align-content:center;gap:16px 32px;padding:24px 28px}
+  .start svg{grid-area:1/1/4/2;align-self:center;max-height:80svh}.start h1,.start p,.start .end{grid-column:2}.start .end{margin:8px 0 0}
+  .work{max-width:none;padding:0;display:grid;grid-template-columns:56% 44%;align-content:start}
+  .work .stage{grid-area:1/1/4/2;height:100vh;height:100svh;align-self:start;display:flex;flex-direction:column}
+  .work .bar{width:100%}#view{margin:auto;max-height:calc(100vh - 124px);max-height:calc(100svh - 124px)}
+  .work .sec,.work #edit,.work details{grid-column:2}.work #edit{padding-bottom:108px}
+  .foot{left:56%}.foot .page{max-width:none}
+  .done .page{max-width:none;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);align-content:center;gap:12px 28px;padding:20px 24px}
+  .done video{grid-area:1/1/8/2;max-height:calc(100svh - 40px);align-self:center}.done h2,.done p,.done .btn{grid-column:2}
+}
+#src{position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none}</style>
 <video id="src" playsinline muted preload="auto"></video>
 
 <script src="vendor/face-api.js"></script>
