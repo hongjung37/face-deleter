@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>얼굴 가림 도우미</title>
+<!-- 웹 주소의 첫 화면. 휴대폰과 태블릿은 모바일 화면으로, 나머지는 PC 화면으로 보낸다 -->
+<script>location.replace(matchMedia('(pointer:coarse)').matches ? 'app/mobile.html' : 'app/index.html');</script>
+<style>body{font:18px/1.6 sans-serif;margin:40px 24px}a{display:block;padding:12px 0}</style>
+</head>
+<body>
+<h1>얼굴 가림 도우미</h1>
+<a href="app/mobile.html">휴대폰에서 쓰기</a>
+<a href="app/index.html">PC에서 쓰기</a>
+</body>
+</html>

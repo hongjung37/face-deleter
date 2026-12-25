@@ -80,6 +80,11 @@ python tests/check.py 영상.mp4 --compare tests/out/영상/summary-old.json
 3. 페이드·디졸브 감지
 4. 카메라 움직임 보정
 
+## 웹 주소 (GitHub Pages)
+
+`main` 브랜치를 올리면 https://hongjung37.github.io/face-deleter/ 에 몇 분 안에 반영된다. 실제로 쓰는 사람이 보는 주소이니 점검을 통과한 것만 올린다.
+루트의 `index.html`이 휴대폰은 `app/mobile.html`, PC는 `app/index.html`로 보낸다. 저장소는 공개이므로 영상, 캡처, 개인 정보를 커밋하지 않는다.
+
 ## claude.ai 아티팩트
 
 같은 앱이 https://claude.ai/artifact/2x7ikFJRg1go2MxWFQSM8M 에도 있다. 이 폴더가 원본이다.
