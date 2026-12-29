@@ -17,7 +17,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && (S
 /* ---------- 영상 고르기 → 바로 얼굴 찾기 ---------- */
 const startMsg = t => { $('startMsg').textContent = t; $('startMsg').hidden = !t; };
 let ready = false;
-modelReady.then(() => { ready = true; }, e => { console.error(e); startMsg('얼굴 찾는 기능을 불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주세요.'); });
+modelReady.then(() => { ready = true; if (!E.hasPose()) startMsg('필요한 파일 하나를 불러오지 못했습니다. 이대로 쓰면 등을 돌린 사람을 놓칠 수 있으니, 인터넷 연결을 확인하고 새로고침해 주세요.'); }, e => { console.error(e); startMsg('얼굴 찾는 기능을 불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주세요.'); });
 $('pick').onclick = () => $('file').click();
 $('another').onclick = () => { if (!S.busy) $('file').click(); };
 $('file').onchange = e => {
@@ -43,12 +43,13 @@ async function analyze() {
   try { r = await E.analyze({ frame: (t, n, N) => { $('busyBar').value = n / N; render(t); }, status: s => { $('busyMsg').textContent = s; } }); }
   catch (e) { console.error(e); }
   awake(false); busy(null); places = null; at = -1; $('nextMsg').hidden = true;
-  $('sumNote').textContent = r ? (r.stopped ? '중간에 멈춰서 뒷부분은 찾지 않았습니다. ' : '') + `${fmt(S.dur)} 길이의 영상에서 얼굴을 찾는 데 ${fmt(r.seconds)} 걸렸습니다.` : '얼굴을 찾는 중 문제가 생겼습니다. 자세한 설정에서 다시 찾기를 눌러 주세요.';
+  const D = E.scanDoubts(); $('sumNote').className = D.length ? 'warn' : ''; $('redo').hidden = !!r && !r.stopped;
+  $('sumNote').textContent = D.length ? D.join(' ') : `${fmt(S.dur)} 길이의 영상에서 얼굴을 찾는 데 ${fmt(r.seconds)} 걸렸습니다.`;
   const T = r && S.time, s1 = x => x.toFixed(1); $('timeMsg').hidden = !T;
   if (T) $('timeMsg').textContent = `지난번 걸린 시간: 영상 읽기 ${s1(T.read)}초${T.how === 'seek' ? '(느린 방식)' : ''} · 얼굴 찾기 ${s1(T.find)}초 · 나머지 ${s1(Math.max(0, T.all - T.read - T.find))}초`;
   await seekTo(0); refresh();
 }
-$('again').onclick = () => { video.pause(); window.scrollTo(0, 0); analyze(); };
+$('again').onclick = $('redo').onclick = () => { video.pause(); window.scrollTo(0, 0); analyze(); };
 $('stop').onclick = () => { S.cancel = true; $('busyMsg').textContent = '멈추는 중'; video.pause(); };
 
 /* ---------- 화면 그리기 ---------- */
@@ -175,14 +176,21 @@ function setCare(v) { opt.interval = v; opt.light = v === '0.2' ? 'on' : 'off'; 
 for (const e of document.querySelectorAll('input[name=care]')) e.onchange = () => setCare(e.value);
 
 /* ---------- 새 영상 만들기 ---------- */
+function ask(L) {   // 얼굴이 드러날 수 있으면 만들기 전에 꼭 물어본다. 창을 그냥 닫으면 만들지 않는다
+  const d = $('ask'); $('askList').replaceChildren(...L.map(s => make('p', '', s))); d.returnValue = ''; d.showModal();
+  return new Promise(res => d.addEventListener('close', () => res(d.returnValue === 'yes'), { once: true }));
+}
+$('askNo').onclick = () => $('ask').close(''); $('askYes').onclick = () => $('ask').close('yes');
 $('make').onclick = async () => {
-  if (S.busy || !S.file) return; S.sel = null; awake(true); let r = null, msg = '';
+  if (S.busy || !S.file || $('ask').open) return; const L = E.saveDoubts(); if (L.length && !(await ask(L))) return;
+  S.sel = null; awake(true); let r = null, msg = '';
   try {
     r = await E.exportVideo({ start: () => { busy('가린 영상을 만들고 있습니다', '준비하고 있습니다'); window.scrollTo(0, 0); },
       frame: (t, c) => { vctx.drawImage(c, 0, 0, view.width, view.height); $('busyBar').value = t / S.dur; $('clock').textContent = fmt1(t); }, status: s => { $('busyMsg').textContent = s; } });
   } catch (e) { console.error(e); msg = e.unsupported ? '이 브라우저에서는 영상을 만들 수 없습니다. 크롬에서 열어 주세요.' : '영상을 만들지 못했습니다. 자세한 설정에서 화질을 720p로 바꿔 보세요.'; }
-  awake(false); busy(null); await seekTo(0); refresh(); if (msg) $('sumNote').textContent = msg;
+  awake(false); busy(null); await seekTo(0); refresh(); if (msg) { $('sumNote').textContent = msg; $('sumNote').className = 'warn'; }
   if (!r) return;
+  $('doneWarn').textContent = L.join(' '); $('doneWarn').hidden = !L.length;
   $('resultVideo').src = r.url; $('doneInfo').textContent = `${(r.blob.size / 1048576).toFixed(1)}MB · ${fmt(r.seconds)} 걸렸습니다.`; $('saveMsg').textContent = ''; $('done').hidden = false; $('save').focus({ preventScroll: true });
 };
 $('back').onclick = () => { $('resultVideo').pause(); $('done').hidden = true; $('make').focus({ preventScroll: true }); };

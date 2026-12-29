@@ -21,6 +21,7 @@
 6. 학생 영상을 저장소에 넣지 않는다.
 7. **저장할 때 시각을 어림하지 않는다.** 분석은 `<video>`의 시계, 저장은 파일 속 시각을 쓴다. `firstFrameTime`으로 둘의 차이를 재고, 못 재면 녹화 방식으로 넘어간다. 한 프레임만 어긋나도 장면 전환에서 얼굴이 드러난다.
 8. 저장 파일에 원본의 촬영 위치나 두 번째 영상 트랙을 옮기지 않는다(`tags: {}`, `tracks: 'primary'`).
+9. **얼굴이 드러날 수 있으면 저장 전에 꼭 묻는다.** 화면 쪽은 `exportVideo` 전에 `saveDoubts()`를 보고, 비어 있지 않으면 확인 창을 띄운다. 창을 그냥 닫으면 만들지 않는다. `confirm()`은 아티팩트 안에서 막힐 수 있어 `<dialog>`를 쓴다.
 
 ## 동작 순서 (`engine.js`)
 
@@ -33,6 +34,7 @@
 | 거르기 | `classifyAll`, `verifyTrack` | 사람 단위로 다시 확인한다. 걸러지면 `weak`와 `reason`이 붙는다 |
 | 다듬기 | `backfill`, `linkFragments`, `absorbShort`, `mergeDoubles` | 앞부분 채우기, 끊긴 기록 잇기, 중복 합치기 |
 | 그리기 | `masksAt`, `paintCover`, `paintMask` | 겹친 가림을 합치고 모양·페더를 적용한다 |
+| 저장 전 확인 | `scanDoubts`, `saveDoubts` | `S.scan`(어디까지 찾았나), `S.seen`(찾은 시각), `S.noPose`로 경고 문구를 만든다 |
 | 저장 | `exportVideo` → `exportFrames` | Mediabunny로 한 프레임씩 풀어 가리고 다시 만든다. 안 되면 `exportRecord`(재생하며 녹화) |
 
 사람 기록(track): `pts`(시간별 상자. `c`=따라가기로 어림, `p`=자세로 찾음), `sc`, `masked`, `weak`, `cuts`, `offs`, `emoji`(이 사람만의 이모지, 없으면 기본 이모지).

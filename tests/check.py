@@ -72,7 +72,9 @@ async def main():
             if same: print('이전 결과와 같음')
         (OUT / 'frames.jpg').write_bytes(base64.b64decode((await pg.evaluate(SHEET, A.shots)).split(',')[1])); print('화면 모음:', OUT / 'frames.jpg')
         if A.export:
-            await pg.click('#export'); await pg.wait_for_function("window.__faceTool.busy === null && (!document.getElementById('result').hidden || /못했|않습니다/.test(document.getElementById('exportMsg').textContent))", timeout=int(s['duration'] * 6000 + 120000))
+            await pg.click('#export'); await pg.wait_for_timeout(300)
+            if await pg.evaluate("document.getElementById('ask').open"): print('저장 전 경고:', (await pg.inner_text('#askList')).replace('\n', ' ')); await pg.click('#askYes')
+            await pg.wait_for_function("window.__faceTool.busy === null && (!document.getElementById('result').hidden || /못했|않습니다/.test(document.getElementById('exportMsg').textContent))", timeout=int(s['duration'] * 6000 + 120000))
             print(await pg.inner_text('#exportMsg'))
             q = await pg.evaluate(SAME); bad = [t for t, d in q['diff'] if d > 8]
             print('저장 방식:', {'frames': '프레임 단위', 'record': '녹화'}[q['how']], '· 프레임', q['frames'], '·', q['seconds'], '초 · 미리보기와 차이 최대', max(d for _, d in q['diff']), '· 어긋난 곳:', bad or '없음')

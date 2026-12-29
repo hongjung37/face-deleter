@@ -15,7 +15,8 @@ const SENS = { 1: 0.6, 2: 0.5, 3: 0.4, 4: 0.3, 5: 0.2 };
 const HAS_FILTER = 'filter' in document.createElement('canvas').getContext('2d');
 
 const S = { file: null, url: null, dur: 0, W: 0, H: 0, tracks: [], manual: [], nextId: 1,
-            busy: null, cancel: false, result: null, audio: null, drag: null, fps: 0, step: 0.2, hold: 0.24, sel: null, undo: [], frameT: null, overlaps: [], scenes: [] };
+            busy: null, cancel: false, result: null, audio: null, drag: null, fps: 0, step: 0.2, hold: 0.24, sel: null, undo: [], frameT: null, overlaps: [], scenes: [],
+            scan: 'none', seen: 0, noPose: false };   // scan: 얼굴 찾기가 어디까지 됐나(none 안 함, part 중간에 멈춤, error 문제가 생김, done 끝까지), seen: 찾은 데까지의 시각
 let say = () => {};   // 진행 상황을 알리는 함수. 분석이나 저장을 시작할 때 화면 쪽에서 넘겨준다
 
 /* ---------- 작은 도구들 ---------- */
@@ -48,7 +49,7 @@ const modelReady = (async () => {
 /* ---------- 영상 불러오기 ---------- */
 function open(f) {
   video.pause(); if (S.url) URL.revokeObjectURL(S.url);
-  Object.assign(S, { file: f, url: URL.createObjectURL(f), W: 0, H: 0, dur: 0, fps: 0, tracks: [], manual: [], nextId: 1, result: null, sel: null, undo: [], frameT: null, overlaps: [], scenes: [] });
+  Object.assign(S, { file: f, url: URL.createObjectURL(f), W: 0, H: 0, dur: 0, fps: 0, tracks: [], manual: [], nextId: 1, result: null, sel: null, undo: [], frameT: null, overlaps: [], scenes: [], scan: 'none', seen: 0, noPose: false });
   video.src = S.url; video.load();
 }
 function measure() {   // loadedmetadata 뒤에 부른다. 열 수 없는 영상이면 false
@@ -772,8 +773,9 @@ function outline(ctx, r, k0, color, label, solid) {
    h.start()  상태를 비운 직후   h.frame(t, 끝난 수, 전체 수)  표본 하나를 볼 때마다   h.status(글)  안내가 바뀔 때 */
 async function analyze(h = {}) {
   say = h.status || (() => {}); S.busy = 'analyze'; S.cancel = false;
-  try { await modelReady; } catch (e) { S.busy = null; throw e; }
+  try { await modelReady; } catch (e) { S.busy = null; S.scan = 'error'; throw e; }
   video.pause(); S.tracks = []; S.nextId = 1; S.sel = null; S.undo = []; S.scenes = []; S.result = null;
+  S.scan = 'part'; S.seen = 0; S.noPose = !poseModel && opt.finder === 'head';
   if (h.start) h.start();
   const iv = opt.interval, mode = opt.precision, conf = SENS[opt.sens];
   const perFrame = iv === 'frame', step = S.step = perFrame ? 1 / (S.fps || 30) : +iv;
@@ -795,15 +797,31 @@ async function analyze(h = {}) {
         pt = c;
       }
       pt = t; pth = th;
-      await look(t, alt && i % 2 === 1);
+      await look(t, alt && i % 2 === 1); S.seen = i + 1 < N ? t : S.dur;
       if (reader) reader.preview(); if (h.frame) h.frame(t, i + 1, N);
       const el = (performance.now() - t0) / 1000, left = el / (i + 1) * (N - i - 1);
       say(`${Math.round((i + 1) / N * 100)}% · 남은 시간 약 ${fmt(left)}`);
     }
-    const t1 = performance.now(); await classifyAll(step);
+    const t1 = performance.now(); await classifyAll(step); if (S.seen === S.dur) S.scan = 'done';
     S.time = { how, all: (performance.now() - t0) / 1000, read: clock.read / 1000, find: clock.find / 1000, check: (performance.now() - t1) / 1000, looks: N };
-    return { stopped: S.cancel, kept: S.tracks.filter(t => !t.weak).length, weak: S.tracks.filter(t => t.weak).length, seconds: (performance.now() - t0) / 1000 };
-  } finally { F = null; past.clear(); await closeReader(); S.busy = null; }
+    return { stopped: S.scan !== 'done', kept: S.tracks.filter(t => !t.weak).length, weak: S.tracks.filter(t => t.weak).length, seconds: (performance.now() - t0) / 1000 };
+  } catch (e) { S.scan = 'error'; throw e; } finally { F = null; past.clear(); await closeReader(); S.busy = null; }
+}
+
+/* ---------- 이대로 저장하면 얼굴이 드러날 수 있는 까닭 ----------
+   누락은 눈에 띄지 않으므로, 화면 쪽은 저장하기 전에 saveDoubts가 비어 있는지 보고 아니면 꼭 물어본다 */
+function scanDoubts() {
+  const L = [], rest = S.seen ? ` ${fmt1(S.seen)}까지만 찾았습니다. 그 뒤에는 얼굴이 그대로 나올 수 있습니다.` : ' 찾은 얼굴이 없습니다. 얼굴이 그대로 나올 수 있습니다.';
+  if (S.scan === 'none') L.push('아직 얼굴 찾기를 하지 않았습니다.');
+  if (S.scan === 'part') L.push('얼굴 찾기를 중간에 멈춰서' + rest);
+  if (S.scan === 'error') L.push('얼굴을 찾는 중 문제가 생겨서' + (S.seen === S.dur ? ' 마지막 확인을 끝내지 못했습니다. 빠진 얼굴이 있을 수 있습니다.' : rest));
+  if (S.noPose) L.push('필요한 파일 하나를 불러오지 못해 얼굴이 잘 보이는 사람만 찾았습니다. 등을 돌린 사람은 빠졌을 수 있으니, 새로고침한 뒤 다시 찾아 주세요.');
+  return L;
+}
+function saveDoubts() {
+  const L = scanDoubts();
+  if (!S.tracks.concat(S.manual).some(k => (k.t0 != null || k.masked) && blocks(k).some(q => q.on))) L.push('가려진 곳이 하나도 없습니다. 모든 얼굴이 원본 그대로 나옵니다.');
+  return L;
 }
 
 function findOverlaps() {   // 가림 둘이 머리 하나 거리 안에 든 구간. 누군가 가려지거나 옮겨붙기 쉬운 곳이라 따로 검수하게 한다
@@ -988,7 +1006,7 @@ async function saveBlob(data, filename) {   // 저장 결과를 화면에 보여
 const outName = () => (S.file.name.replace(/\.[^.]+$/, '') || '영상').replace(/[^\p{L}\p{N} ._-]/gu, '_') + `_얼굴가림.${S.result.ext}`;
 
 window.__faceTool = S; S.api = { detectRegion, seekTo, shapeTile, paintFrame, SHAPES }; // 점검용
-return { S, EMOJI, PICKS, SURE_TIME, fmt, fmt1, nextFrame, seekTo, modelReady, hasPose: () => !!poseModel, open, measure, probeFps, analyze, exportVideo, saveBlob, outName,
+return { S, EMOJI, PICKS, SURE_TIME, fmt, fmt1, nextFrame, seekTo, modelReady, hasPose: () => !!poseModel, open, measure, probeFps, analyze, scanDoubts, saveDoubts, exportVideo, saveBlob, outName,
   sceneOf, sceneSpan, boxAt, inRange, segments, blocks, startOf, endOf, blockAt, maskRect, masksAt, paintFrame, findOverlaps, hitsAt,
   frameStart, remember, undo, setBlock, flip, addCut, firstEmoji };
 };

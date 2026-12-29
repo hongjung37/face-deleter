@@ -10,7 +10,7 @@ const E = FaceEngine(video, O);
 const { S, PICKS, fmt, fmt1, nextFrame, seekTo, modelReady, sceneOf, sceneSpan, boxAt, segments, blocks, startOf, endOf, blockAt, paintFrame, findOverlaps, hitsAt, frameStart, remember, setBlock, flip, addCut, firstEmoji } = E;
 
 function setPill(kind, text) { const p = $('modelPill'); p.className = 'pill ' + kind; p.textContent = text; }
-modelReady.then(() => { setPill('ok', E.hasPose() ? '검출 모델 준비됨' : '검출 모델 준비됨 (얼굴만)'); refreshButtons(); },
+modelReady.then(() => { E.hasPose() ? setPill('ok', '검출 모델 준비됨') : setPill('bad', '모델 하나를 불러오지 못했습니다. 등 돌린 사람을 놓칠 수 있으니 새로고침해 주세요'); refreshButtons(); },
   e => { console.error(e); setPill('bad', '검출 모델을 불러오지 못했습니다'); });
 
 /* ---------- 영상 불러오기 ---------- */
@@ -60,14 +60,15 @@ function render(t) {
 async function analyze() {
   if (S.busy === 'analyze') { S.cancel = true; return; }
   if (S.busy || !S.file) return;
-  const bar = $('analyzeBar'), msg = $('analyzeMsg');
+  const bar = $('analyzeBar'), msg = $('analyzeMsg'); msg.className = 'note';
   try {
     const r = await E.analyze({
       start: () => { $('result').hidden = true; bar.hidden = false; refreshButtons(); renderLists(); },
       frame: (t, n, N) => { bar.value = n / N; render(t); if (n % 10 === 0) renderLists(); },
       status: s => { msg.textContent = s; } });
-    msg.textContent = (r.stopped ? '중단했습니다. 찾은 데까지: ' : '끝났습니다. ') + (S.scenes.length ? `장면 ${S.scenes.length + 1}개, ` : '') + `${r.kept}명` + (r.weak ? `, 걸러낸 후보 ${r.weak}개.` : '.');
-  } catch (e) { console.error(e); msg.textContent = '분석 중 문제가 생겼습니다. 다시 눌러 주세요.'; }
+    msg.textContent = (r.stopped ? '찾은 데까지: ' : '끝났습니다. ') + (S.scenes.length ? `장면 ${S.scenes.length + 1}개, ` : '') + `${r.kept}명` + (r.weak ? `, 걸러낸 후보 ${r.weak}개.` : '.');
+  } catch (e) { console.error(e); msg.textContent = '다시 눌러 주세요.'; }
+  const D = E.scanDoubts(); if (D.length) { msg.textContent = D.join(' ') + ' ' + msg.textContent; msg.className = 'note warn'; }
   bar.hidden = true; renderLists(); refreshButtons();
   await seekTo(0); render();
 }
@@ -343,10 +344,16 @@ video.addEventListener('seeked', () => { if (!S.busy && video.paused) render(); 
 $('seek').addEventListener('input', e => { if (S.busy) return; video.pause(); video.currentTime = +e.target.value; });
 
 /* ---------- 내보내기 ---------- */
+function ask(L) {   // 얼굴이 드러날 수 있으면 만들기 전에 꼭 물어본다. 창을 그냥 닫으면 만들지 않는다
+  const d = $('ask'); $('askList').replaceChildren(...L.map(s => { const p = document.createElement('p'); p.textContent = s; return p; })); d.returnValue = ''; d.showModal();
+  return new Promise(res => d.addEventListener('close', () => res(d.returnValue === 'yes'), { once: true }));
+}
+$('askNo').onclick = () => $('ask').close(''); $('askYes').onclick = () => $('ask').close('yes');
 async function exportVideo() {
   if (S.busy === 'export') { S.cancel = true; video.pause(); return; }
-  if (S.busy || !S.file) return;
-  const bar = $('exportBar'), msg = $('exportMsg'); let r = null, bad = '';
+  if (S.busy || !S.file || $('ask').open) return;
+  const L = E.saveDoubts(); if (L.length && !(await ask(L))) return;
+  const bar = $('exportBar'), msg = $('exportMsg'); let r = null, bad = ''; msg.className = 'note';
   try {
     r = await E.exportVideo({
       start: () => { $('result').hidden = true; bar.hidden = false; bar.value = 0; refreshButtons(); },
@@ -356,7 +363,7 @@ async function exportVideo() {
   bar.hidden = true; refreshButtons();
   if (r) {
     $('resultVideo').src = r.url; $('result').hidden = false; $('saveMsg').textContent = '';
-    msg.textContent = `완성: ${(r.blob.size / 1048576).toFixed(1)}MB (${r.ext}). 아래에서 확인하고 저장하세요.`;
+    msg.textContent = `완성: ${(r.blob.size / 1048576).toFixed(1)}MB (${r.ext}). 아래에서 확인하고 저장하세요.` + (L.length ? ' 주의: ' + L.join(' ') : ''); if (L.length) msg.className = 'note warn';
   } else msg.textContent = bad || '중단했습니다.';
   await seekTo(0); render();
 }
