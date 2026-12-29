@@ -1,7 +1,7 @@
 {
   "name": "얼굴 가림 도우미",
   "short_name": "얼굴 가림",
-  "description": "영상 속 얼굴을 휴대폰 안에서 찾아 가립니다.",
+  "description": "사진과 영상 속 얼굴을 휴대폰 안에서 찾아 가립니다.",
   "lang": "ko",
   "id": "face-deleter-mobile",
   "start_url": "mobile.html",

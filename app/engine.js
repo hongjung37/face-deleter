@@ -1,5 +1,6 @@
 /* 얼굴 가림 엔진 — PC 화면(app.js)과 모바일 화면(mobile.js)이 함께 쓴다. 화면 요소는 건드리지 않는다.
    모든 처리는 브라우저 안에서만 이뤄진다.
+   사진은 한 장면짜리로 다룬다(S.photo). 찾기와 그리기는 영상과 같은 함수를 쓴다.
    흐름: 영상 불러오기 → 일정 간격으로 얼굴 검출 → 얼굴별 궤적(track)으로 묶기 → 캔버스에 가려 그리기 → 새 영상으로 저장
    쓰는 법: const E = FaceEngine(video, opt)
      video  화면에 보이지 않는 <video>. 분석과 미리보기가 이 영상을 본다
@@ -14,7 +15,7 @@ const SURE_TIME = 0.29;  // 자세 모델이 이 시간(초) 이상 머리로 �
 const SENS = { 1: 0.6, 2: 0.5, 3: 0.4, 4: 0.3, 5: 0.2 };
 const HAS_FILTER = 'filter' in document.createElement('canvas').getContext('2d');
 
-const S = { file: null, url: null, dur: 0, W: 0, H: 0, tracks: [], manual: [], nextId: 1,
+const S = { file: null, url: null, photo: null, dur: 0, W: 0, H: 0, tracks: [], manual: [], nextId: 1,
             busy: null, cancel: false, result: null, audio: null, drag: null, fps: 0, step: 0.2, hold: 0.24, sel: null, undo: [], frameT: null, overlaps: [], scenes: [],
             scan: 'none', seen: 0, noPose: false };   // scan: 얼굴 찾기가 어디까지 됐나(none 안 함, part 중간에 멈춤, error 문제가 생김, done 끝까지), seen: 찾은 데까지의 시각
 let say = () => {};   // 진행 상황을 알리는 함수. 분석이나 저장을 시작할 때 화면 쪽에서 넘겨준다
@@ -25,6 +26,7 @@ const fmt = t => { t = Math.max(0, t || 0); const m = Math.floor(t / 60), s = Ma
 const nextFrame = cb => video.requestVideoFrameCallback
   ? video.requestVideoFrameCallback(cb) : requestAnimationFrame(t => cb(t, null));
 function seekTo(t) {
+  if (S.photo) return Promise.resolve();
   return new Promise(res => {
     t = Math.min(Math.max(0, t), Math.max(0, S.dur - 0.001));
     if (Math.abs(video.currentTime - t) < 1e-3 && video.readyState >= 2) return res();
@@ -47,11 +49,11 @@ const modelReady = (async () => {
 })();
 
 /* ---------- 영상 불러오기 ---------- */
-function open(f) {
+function reset(f) {
   video.pause(); if (S.url) URL.revokeObjectURL(S.url);
-  Object.assign(S, { file: f, url: URL.createObjectURL(f), W: 0, H: 0, dur: 0, fps: 0, tracks: [], manual: [], nextId: 1, result: null, sel: null, undo: [], frameT: null, overlaps: [], scenes: [], scan: 'none', seen: 0, noPose: false });
-  video.src = S.url; video.load();
+  Object.assign(S, { file: f, url: null, photo: null, W: 0, H: 0, dur: 0, fps: 0, tracks: [], manual: [], nextId: 1, result: null, sel: null, undo: [], frameT: null, overlaps: [], scenes: [], scan: 'none', seen: 0, noPose: false }); pic = video;
 }
+function open(f) { reset(f); S.url = URL.createObjectURL(f); video.src = S.url; video.load(); }
 function measure() {   // loadedmetadata 뒤에 부른다. 열 수 없는 영상이면 false
   S.dur = video.duration; S.W = video.videoWidth; S.H = video.videoHeight; S.fps = 0;
   return !!S.W && isFinite(S.dur);
@@ -76,14 +78,62 @@ async function probeFps(busyChanged = () => {}) {   // 잠깐 소리 없이 재�
   return S.fps;
 }
 
+/* ---------- 사진 불러오기 ----------
+   사진은 원본 크기 그대로 캔버스(S.photo)에 풀어 두고, 시각 0의 화면 하나로 다룬다. 길이(S.dur)는 구간 계산이 그대로 돌게 하려고 1로 둔다 */
+const PHOTO_MAX = 40e6, SIDE_MAX = 16384;   // 이보다 큰 사진은 줄여서 연다(휴대폰 메모리). 4천만 화소면 원본과 저장본에 약 320MB를 쓴다
+const PHOTO_EXT = /\.(jpe?g|jfif|png|webp|avif|gif|bmp|hei[cf]|hif)$/i, VIDEO_EXT = /\.(mp4|m4v|mov|webm|mkv|avi|3gp)$/i;
+function kindOf(f) {   // 'photo', 'video', 모르면 ''. 윈도우는 HEIC의 종류를 알려 주지 않아 이름도 본다
+  if (/^image\//.test(f.type) || PHOTO_EXT.test(f.name)) return 'photo';
+  return /^video\//.test(f.type) || VIDEO_EXT.test(f.name) || (!f.type && !/\.[^.]+$/.test(f.name)) ? 'video' : '';
+}
+const trouble = (say, e) => Object.assign(new Error(say, { cause: e }), { say });   // say: 화면에 그대로 보여 줄 글
+async function isHeic(f) { const s = String.fromCharCode(...new Uint8Array(await f.slice(4, 12).arrayBuffer())); return /^ftyp(hei[cxms]|hev[cx]|mif1|msf1)/.test(s); }
+let heifLib = null;
+function loadHeif() {   // 2MB라서 HEIC 사진을 처음 열 때만 불러온다. 이 폴더 안의 파일이다
+  return heifLib || (heifLib = new Promise((ok, no) => {
+    const s = document.createElement('script'); s.src = 'vendor/libheif.js'; s.onerror = no;
+    s.onload = async () => { try { const L = window.libheif; ok(typeof L === 'function' ? await L() : L); } catch (e) { no(e); } };
+    document.head.appendChild(s);
+  }).catch(e => { heifLib = null; throw e; }));
+}
+async function decodeHeic(f) {   // 돌려 찍은 방향은 라이브러리가 파일 속 정보대로 맞춰 준다
+  const L = await loadHeif(), list = new L.HeifDecoder().decode(new Uint8Array(await f.arrayBuffer())); if (!list.length) throw new Error('no image');
+  const q = list.find(i => i.is_primary && i.is_primary()) || list[0], w = q.get_width(), h = q.get_height(), d = new ImageData(w, h);
+  try { await new Promise((ok, no) => q.display(d, r => r ? ok() : no(new Error('decode')))); } finally { for (const i of list) if (i.free) i.free(); }
+  return createImageBitmap(d);
+}
+async function openPhoto(f) {   // 못 열면 e.say에 까닭을 담아 던진다. 그때는 열려 있던 것을 그대로 둔다
+  if (S.busy) return; S.busy = 'open';
+  try {
+    let b = null;
+    try { b = await createImageBitmap(f, { imageOrientation: 'from-image' }); }
+    catch (e) {
+      if (!(await isHeic(f).catch(() => false))) throw trouble('이 사진은 열 수 없습니다. 파일이 깨졌거나 모르는 형식입니다. JPG나 PNG로 바꿔서 다시 넣어 주세요.', e);
+      try { b = await decodeHeic(f); } catch (e2) { throw trouble('이 HEIC 사진은 열지 못했습니다. JPG로 바꿔서 다시 넣어 주세요.', e2); }
+    }
+    const k = Math.min(1, Math.sqrt(PHOTO_MAX / (b.width * b.height)), SIDE_MAX / Math.max(b.width, b.height)), W = Math.max(1, Math.round(b.width * k)), H = Math.max(1, Math.round(b.height * k));
+    const [c, g] = sheet(W, H);
+    g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.imageSmoothingQuality = 'high'; g.drawImage(b, 0, 0, W, H); b.close();   // 투명한 곳은 흰색으로 채운다. 비워 두면 투명한 곳에 숨은 원본 색이 남는다
+    whole(g);
+    reset(f); video.removeAttribute('src'); video.load();
+    Object.assign(S, { photo: c, W, H, dur: 1, hold: 1, fps: 30, note: k < 1 ? '사진이 아주 커서 크기를 줄여 열었습니다.' : /gif$/i.test(f.type || f.name) ? '움직이는 사진은 첫 장면만 저장됩니다.' : '' }); pic = c;
+  } finally { S.busy = null; }
+}
+function sheet(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { alpha: false }); if (!g) throw trouble('사진이 너무 커서 이 기기에서 다룰 수 없습니다. 크기를 줄여서 다시 넣어 주세요.'); return [c, g]; }
+function whole(g) { if (g.getImageData(0, 0, 1, 1).data[3] !== 255) throw trouble('사진이 너무 커서 이 기기에서 다룰 수 없습니다. 크기를 줄여서 다시 넣어 주세요.'); }   // 메모리가 모자라면 오류 없이 빈 캔버스가 된다
+
 /* ---------- 분석용 화면: 보고 싶은 시각의 프레임을 불러 두고 stamp로 그려 쓴다 ----------
    <video>를 옮겨 다니면 한 번 옮길 때마다 앞의 키프레임부터 다시 풀어 매우 느리다. 그래서 파일을 앞에서부터 차례로 풀어 쓴다(Reader).
    그 방식이 안 되는 영상이나 브라우저에서는 <video>를 옮기는 옛 방식을 쓴다. 시각은 두 방식 모두 <video>의 시계다 */
 let eyeT = 0, reader = null;
 // 지금 프레임의 한 부분을 캔버스에 그린다. 중간 캔버스에 옮겼다가 줄이면 픽셀이 달라져 검출 결과가 흔들리므로 프레임에서 바로 그린다
-const stamp = (g, ...a) => { if (reader) reader.draw(g, ...a); else g.drawImage(video, ...a); };
+const stamp = (g, ...a) => {
+  if (S.photo) { const q = g.imageSmoothingQuality; g.imageSmoothingQuality = 'high'; g.drawImage(S.photo, ...a); g.imageSmoothingQuality = q; }   // 화소가 많은 사진을 거칠게 줄이면 작은 얼굴이 뭉개진다
+  else if (reader) reader.draw(g, ...a); else g.drawImage(video, ...a);
+};
 const clock = { read: 0, find: 0 };
 async function show(t) {
+  if (S.photo) { eyeT = 0; return; }
   t = Math.min(Math.max(0, t), Math.max(0, S.dur - 0.001)); const t0 = performance.now();
   if (reader) {
     let ok = false; try { ok = await reader.at(t); } catch (e) { console.warn('차례로 읽기를 멈추고 옛 방식으로 바꿉니다:', e); }
@@ -134,14 +184,15 @@ const slots = [];   // 영역마다 자기 캔버스를 써서, 앞 영역의 �
 function slot(i) { if (!slots[i]) { const c = document.createElement('canvas'); c.width = c.height = 512; slots[i] = [c, c.getContext('2d')]; } return slots[i]; }
 function regions(mode) {
   const W = S.W, H = S.H, R = [{ x: 0, y: 0, w: W, h: H }];
-  if (mode === 'fast') return R;
+  if (mode === 'fast' && !S.photo) return R;
   const s = Math.min(W, H), long = Math.max(W, H);
   if (long > s * 1.15) {
     const n = Math.max(2, Math.ceil(long / s * 1.5));
     for (let i = 0; i < n; i++) { const o = (long - s) * i / (n - 1); R.push(W >= H ? { x: o, y: 0, w: s, h: s } : { x: 0, y: o, w: s, h: s }); }
   }
-  if (mode === 'fine') {
-    const s2 = s * 0.6, st = s2 * 0.6;
+  // 사진은 한 장뿐이라 다시 볼 기회가 없고 화소도 많다. 단체 사진의 작은 얼굴까지 보도록 영상보다 잘게 나눈다
+  for (const z of S.photo ? { fast: [0.6], normal: [0.6, 0.35], fine: [0.6, 0.35, 0.22] }[mode] : mode === 'fine' ? [0.6] : []) {
+    const s2 = s * z, st = s2 * 0.6; if (S.photo && s2 < 200) break;   // 이보다 작게 자르면 늘려 볼 뿐 새로 보이는 것이 없다
     const cols = Math.ceil((W - s2) / st) + 1, rows = Math.ceil((H - s2) / st) + 1;
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++)
       R.push({ x: cols > 1 ? (W - s2) * c / (cols - 1) : 0, y: rows > 1 ? (H - s2) * r / (rows - 1) : 0, w: s2, h: s2 });
@@ -192,15 +243,29 @@ async function poseRegion(r, n = 0) {   // 한 영역에서 최대 6명의 관�
   // 자세로 어림한 머리는 실제보다 작게 나오는 편(특히 앉은 사람)이라 30% 키운다
   return raw.filter(b => b.ps >= 0.12 && b.s >= 0.33).map(b => Object.assign({}, b, { x: b.x - b.w * 0.15, y: b.y - b.h * 0.15, w: b.w * 1.3, h: b.h * 1.3 }));
 }
+function poseTiles(R) {   // 자세는 정사각 타일(없으면 전체 화면)에서 찾는다. 한 번에 6명까지만 보므로 사람이 많은 사진은 작은 타일도 모두 본다
+  const sq = R.filter((r, i) => i > 0 && r.w === r.h && (S.photo || Math.abs(r.w - Math.min(S.W, S.H)) < 1));
+  return sq.length ? sq : [R[0]];
+}
+function cutBy(r, d) {   // 타일 끝에 걸려 잘린 얼굴인가. 옆 타일이나 더 큰 타일에서 온전히 보이므로 그쪽 상자를 먼저 쓴다. 그쪽에서 못 봤을 때를 위해 버리지는 않는다
+  const e = r.w * 0.01; return (r.x > 1 && d.x < r.x + e) || (r.y > 1 && d.y < r.y + e) || (r.x + r.w < S.W - 1 && d.x + d.w > r.x + r.w - e) || (r.y + r.h < S.H - 1 && d.y + d.h > r.y + r.h - e);
+}
+let tell = null;   // 사진 분석의 진행 상황을 알리는 함수
+async function sweep(R, look) {   // 모든 영역을 본다. 사진은 영역이 많아서 넷씩 나눠 보고, 그 사이에 멈출 수 있다
+  if (!S.photo) return [].concat(...await Promise.all(R.map(look)));
+  const out = [];
+  for (let i = 0; i < R.length && !S.cancel; i += 4) { const q = R.slice(i, i + 4); out.push(...await Promise.all(q.map(look))); if (tell) tell(q.length); }
+  return [].concat(...out);
+}
 async function detectFrame(mode, minConf, light) {   // light: 자세 모델만 쓴다. 계산이 절반 아래로 줄지만 얼굴 상자가 없어 혼자서는 덜 정확하다
   const R = regions(mode), t0 = performance.now();
-  let all = light ? [] : [].concat(...await Promise.all(R.map((r, i) => detectRegion(r, minConf, i))));
+  let all = light ? [] : await sweep(R, async (r, i) => { const L = await detectRegion(r, minConf, i); if (S.photo) for (const d of L) d.cut = cutBy(r, d); return L; });
   if (poseModel && opt.finder === 'head') {
-    const sq = R.filter((r, i) => i > 0 && r.w === r.h && Math.abs(r.w - Math.min(S.W, S.H)) < 1);   // 자세는 정사각 타일(없으면 전체 화면)에서 찾는다
-    all = all.concat(...await Promise.all((sq.length ? sq : [R[0]]).map((r, i) => poseRegion(r, i))));
+    all = all.concat(await sweep(poseTiles(R), poseRegion));
   }
   clock.find += performance.now() - t0;
-  all.sort((a, b) => (b.p ? b.s : b.s + 1) - (a.p ? a.s : a.s + 1));   // 같은 머리가 둘 다 잡히면 얼굴 검출 상자를 쓴다
+  const rank = d => d.p || d.cut ? d.s : d.s + 1;
+  all.sort((a, b) => rank(b) - rank(a));   // 같은 머리가 둘 다 잡히면 얼굴 검출 상자를 쓴다
   // 손을 머리로 본 착각 골라내기: 더 확실한 사람의 손목 바로 옆에 잡힌 약한 자세 머리, 자세 확인이 없는 얼굴
   const poses = all.filter(d => d.p);
   const atWrist = (d, min) => poses.some(q => q !== d && q.ps >= min && (q.wr || []).some(w => Math.hypot(d.x + d.w / 2 - w[0], d.y + d.h / 2 - w[1]) < 0.8 * Math.max(d.w, d.h)));
@@ -209,6 +274,7 @@ async function detectFrame(mode, minConf, light) {   // light: 자세 모델만 
   for (const d of all) {
     const k = keep.find(k => iou(k, d) > 0.3 || inter(k, d) / Math.min(k.w * k.h, d.w * d.h) > 0.6
       || Math.hypot(k.x + k.w / 2 - d.x - d.w / 2, k.y + k.h / 2 - d.y - d.h / 2) < 0.6 * Math.max(k.w, k.h, d.w, d.h));
+    if (k && S.photo) { k.hits = (k.hits || 1) + 1; if (d.p && k.p) k.ps = Math.max(k.ps, d.ps); }   // 여러 타일에서 거듭 보였는지. 사진을 거를 때 쓴다
     if (!k) { if (d.p && !d.sus) d.ag = 1; keep.push(d); }
     else if (d.p && !d.sus) k.ag = 1;   // 얼굴 검출과 자세 모델이 같은 자리를 머리로 봤다는 표시
   }
@@ -581,6 +647,24 @@ function mergeDoubles() {
     }
   }
 }
+async function classifyPhoto(dets) {   // 사진은 여러 번 본 기록이 없으므로 점수, 자세 확인, 확대해서 다시 본 결과로만 가른다. 애매하면 가리는 쪽이다
+  const mode = opt.fpFilter, strong = mode === 'strong', sure = strong ? 0.92 : 0.8, ver = strong ? 0.6 : 0.4;
+  S.tracks = dets.sort((a, b) => a.x - b.x).map(d => { const k = { id: S.nextId++, pts: [], masked: true, best: 0, bestT: 0, thumb: null, parts: 1, nDet: 0, sc: 0, weak: false, reason: '' }; addPoint(k, 0, d); return k; });
+  for (let i = 0; i < dets.length && !S.cancel; i++) {
+    const tr = S.tracks[i], d = dets[i], bf = tr.bestF || 0, asp = d.w / d.h; let reason = '';
+    Object.assign(tr, { pose: d.p ? 1 : 0, mean: d.s, aspect: asp, density: 1, verify: null, body: bodyFrac(tr) });
+    if (mode === 'off') continue;
+    if (tr.sus && bf < sure) reason = '다른 사람의 손이 있는 자리';
+    else if (d.p) { if (d.s < 0.5 && d.ps < (strong ? 0.45 : 0.3) && (d.hits || 1) < 3) reason = '머리인지 확실하지 않음'; }   // 자세로만 어림한 자리. 손이나 옷 무늬일 때가 많다
+    else if (!tr.agree && bf < sure) {
+      say(`후보 다시 확인 중 ${i + 1}/${dets.length}`); tr.verify = await verifyTrack(tr);
+      if (tr.verify < ver) reason = '확대해서 다시 보니 얼굴이 아님';
+      else if (tr.body && tr.verify < 0.7) reason = '얼굴 바로 아래 몸통 자리';
+    }
+    if (!reason && !d.p && !tr.agree && (asp < 0.45 || asp > 1.7)) reason = '얼굴 비율이 아님';
+    tr.weak = !!reason; tr.reason = reason; tr.masked = !reason;
+  }
+}
 async function backfill(step) {   // 처음 잡힌 때(또는 끊겼다 다시 잡힌 때)부터 시간을 거슬러 머리 무늬를 따라가, 늦게 시작하는 가림과 빈 구간을 채운다
   const limit = +opt.follow, dt = Math.max(step, 0.066), cen = b => [b.x + b.w / 2, b.y + b.h / 2]; if (!limit) return;
   const jobs = [], want = new Set();
@@ -705,11 +789,12 @@ function paintCover(ctx, r, style, k, kind) {   // 블러·모자이크·단색�
   layG.globalCompositeOperation = 'destination-in'; layG.drawImage(tile, 0, 0, LW, LH);
   const was = ctx.imageSmoothingQuality; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(lay, 0, 0, LW, LH, R.x, R.y, R.w, R.h); ctx.imageSmoothingQuality = was;
 }
-function paintMask(ctx, r, style, emoji, k, kind) {
+function paintMask(ctx, r, style, emoji, k, kind, part) {   // part: 'cover'면 아래에 까는 것만, 'emoji'면 이모지만, 비면 둘 다
   // 이모지는 모자이크 위에 얹어 빈틈으로 얼굴이 비치지 않게 한다(끌 수 있음)
   if (style !== 'emoji') paintCover(ctx, r, style, k, kind);
   else {
-    if (opt.emojiMosaic === 'on' || kind === 'manual') paintCover(ctx, r, 'mosaic', k, kind);   // 직접 그린 네모는 이모지만으로 다 덮이지 않는다
+    if (part !== 'emoji' && (opt.emojiMosaic === 'on' || kind === 'manual')) paintCover(ctx, r, 'mosaic', k, kind);   // 직접 그린 네모는 이모지만으로 다 덮이지 않는다
+    if (part === 'cover') return;
     const s = Math.max(r.w, r.h);
     ctx.font = `${s * 0.9}px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -737,12 +822,13 @@ function masksAt(t) {   // 이 순간에 그릴 가림들. 거의 같은 자리�
   return out;
 }
 const emojiFor = tr => { if (tr.emoji) return tr.emoji; const v = opt.emojiPick; return v === 'mix' ? EMOJI[tr.id % EMOJI.length] : v; };
-function paintFrame(ctx, cw, t, editing) {   // editing: 편집 표시를 함께 그린다. 숫자면 글씨와 선을 그 배수로(작은 화면용)
+function paintFrame(ctx, cw, t, editing, only) {   // editing: 편집 표시를 함께 그린다. 숫자면 글씨와 선을 그 배수로(작은 화면용). only: 점검할 때 설정 대신 쓸 방식
   const k = cw / S.W; LINE = editing > 1 ? +editing : 1;
   ctx.setTransform(k, 0, 0, k, 0, 0);
   ctx.drawImage(pic, 0, 0, S.W, S.H);
-  const style = opt.maskStyle;
-  for (const m of masksAt(t)) paintMask(ctx, m.r, style, emojiFor(m.tr), k, m.all.length > 1 ? 'merged' : '');
+  const style = only || opt.maskStyle;
+  // 단체 사진은 사람이 붙어 있어, 옆 사람의 모자이크가 이모지를 덮지 않게 모자이크를 모두 깐 다음 이모지를 얹는다
+  for (const part of S.photo && style === 'emoji' ? ['cover', 'emoji'] : ['']) for (const m of masksAt(t)) paintMask(ctx, m.r, style, emojiFor(m.tr), k, m.all.length > 1 ? 'merged' : '', part);
   if (editing) for (const tr of S.tracks) {
     const b = boxAt(tr, t); if (!b) continue;
     const r = maskRect(b), on = inRange(tr, t), sel = S.sel === tr;
@@ -777,6 +863,7 @@ async function analyze(h = {}) {
   video.pause(); S.tracks = []; S.nextId = 1; S.sel = null; S.undo = []; S.scenes = []; S.result = null;
   S.scan = 'part'; S.seen = 0; S.noPose = !poseModel && opt.finder === 'head';
   if (h.start) h.start();
+  if (S.photo) return analyzePhoto(h);
   const iv = opt.interval, mode = opt.precision, conf = SENS[opt.sens];
   const perFrame = iv === 'frame', step = S.step = perFrame ? 1 / (S.fps || 30) : +iv;
   S.hold = Math.min(0.3, Math.max(0.1, step * 1.2));   // 앞뒤 유지 시간: 분석 간격만큼만. 길면 시작 부분에서 가림이 멈춰 보인다
@@ -808,6 +895,18 @@ async function analyze(h = {}) {
   } catch (e) { S.scan = 'error'; throw e; } finally { F = null; past.clear(); await closeReader(); S.busy = null; }
 }
 
+async function analyzePhoto(h) {   // 한 장을 잘게 나눠 한 번 본다. 중간에 멈추면 찾던 것을 버리고, 저장 전에 경고가 나온다
+  S.time = null; S.hold = 1; eyeT = 0; F = null; const t0 = performance.now(), mode = opt.precision, R = regions(mode); let n = 0;
+  const N = R.length + (poseModel && opt.finder === 'head' ? poseTiles(R).length : 0);
+  try {
+    tell = k => { n += k; say(`${Math.round(n / N * 100)}%`); if (h.frame) h.frame(0, n, N); };
+    const dets = await detectFrame(mode, SENS[opt.sens]);
+    if (!S.cancel) await classifyPhoto(dets);
+    if (S.cancel) S.tracks = []; else { S.scan = 'done'; S.seen = S.dur; }
+    return { stopped: S.cancel, kept: S.tracks.filter(t => !t.weak).length, weak: S.tracks.filter(t => t.weak).length, seconds: (performance.now() - t0) / 1000 };
+  } catch (e) { S.tracks = []; S.scan = 'error'; throw e; } finally { tell = null; S.busy = null; }
+}
+
 /* ---------- 이대로 저장하면 얼굴이 드러날 수 있는 까닭 ----------
    누락은 눈에 띄지 않으므로, 화면 쪽은 저장하기 전에 saveDoubts가 비어 있는지 보고 아니면 꼭 물어본다 */
 function scanDoubts() {
@@ -825,6 +924,7 @@ function saveDoubts() {
 }
 
 function findOverlaps() {   // 가림 둘이 머리 하나 거리 안에 든 구간. 누군가 가려지거나 옮겨붙기 쉬운 곳이라 따로 검수하게 한다
+  if (S.photo) return [];   // 사진은 한눈에 다 보인다
   const out = [], dt = Math.max(0.05, S.dur / 6000); let cur = null;
   const L = S.tracks.filter(k => k.masked);
   if (L.length > 1) for (let t = 0; t <= S.dur; t += dt) {
@@ -880,7 +980,20 @@ function outSize() {
   const res = opt.outRes, k = res === 'src' ? 1 : Math.min(1, +res / Math.min(S.W, S.H));
   return [Math.round(S.W * k / 2) * 2, Math.round(S.H * k / 2) * 2];
 }
+async function exportPhoto(h) {   // 원본 크기로 가려서 새 파일로 만든다. 캔버스에서 만들므로 촬영 위치 같은 원본 정보와 함께 든 영상(모션 포토)은 따라가지 않는다
+  say = h.status || (() => {}); S.busy = 'export'; S.cancel = false; if (h.start) h.start(); const t0 = performance.now();
+  try {
+    say('만드는 중'); await new Promise(r => setTimeout(r, 30));   // 큰 사진은 그리는 동안 화면이 멈추니 안내를 먼저 보여 준다
+    const png = /png$/i.test(S.file.type || S.file.name), [c, g] = sheet(S.W, S.H);
+    paintFrame(g, S.W, 0, false); whole(g);
+    const blob = await new Promise(r => c.toBlob(r, png ? 'image/png' : 'image/jpeg', 0.93)); c.width = c.height = 0;
+    if (!blob || !blob.size) throw new Error('empty');
+    if (S.result) URL.revokeObjectURL(S.result.url);
+    return (S.result = { blob, ext: png ? 'png' : 'jpg', url: URL.createObjectURL(blob), how: 'photo', seconds: (performance.now() - t0) / 1000 });
+  } finally { S.busy = null; }
+}
 async function exportVideo(h = {}) {
+  if (S.photo) return exportPhoto(h);
   say = h.status || (() => {});
   const keep = opt.audioMode === 'keep'; let au = null, out = null; const t0 = performance.now();
   video.pause(); S.busy = 'export'; S.cancel = false; if (h.start) h.start();
@@ -1003,10 +1116,10 @@ async function saveBlob(data, filename) {   // 저장 결과를 화면에 보여
   try { const u = URL.createObjectURL(new Blob([data])), a = document.createElement('a'); a.href = u; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); return '내려받기를 시작했습니다.'; }
   catch (e) { return other; }
 }
-const outName = () => (S.file.name.replace(/\.[^.]+$/, '') || '영상').replace(/[^\p{L}\p{N} ._-]/gu, '_') + `_얼굴가림.${S.result.ext}`;
+const outName = () => (S.file.name.replace(/\.[^.]+$/, '') || (S.photo ? '사진' : '영상')).replace(/[^\p{L}\p{N} ._-]/gu, '_') + `_얼굴가림.${S.result.ext}`;
 
-window.__faceTool = S; S.api = { detectRegion, seekTo, shapeTile, paintFrame, SHAPES }; // 점검용
-return { S, EMOJI, PICKS, SURE_TIME, fmt, fmt1, nextFrame, seekTo, modelReady, hasPose: () => !!poseModel, open, measure, probeFps, analyze, scanDoubts, saveDoubts, exportVideo, saveBlob, outName,
+window.__faceTool = S; S.api = { opt, detectRegion, seekTo, shapeTile, paintFrame, masksAt, SHAPES }; // 점검용
+return { S, EMOJI, PICKS, SURE_TIME, fmt, fmt1, nextFrame, seekTo, modelReady, hasPose: () => !!poseModel, kindOf, open, openPhoto, measure, probeFps, analyze, scanDoubts, saveDoubts, exportVideo, saveBlob, outName,
   sceneOf, sceneSpan, boxAt, inRange, segments, blocks, startOf, endOf, blockAt, maskRect, masksAt, paintFrame, findOverlaps, hitsAt,
   frameStart, remember, undo, setBlock, flip, addCut, firstEmoji };
 };

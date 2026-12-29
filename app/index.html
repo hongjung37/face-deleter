@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>얼굴 가림 도우미</title>
-<meta name="claude:search" content="영상 속 얼굴을 자동으로 찾아 이모지, 모자이크, 블러, 단색으로 가려 주는 PC용 도구. 영상 파일을 넣고 분석한 뒤 얼굴 목록에서 가림과 공개를 고르고, 놓친 곳은 드래그로 직접 가린 다음 새 영상으로 저장한다. 모든 처리는 브라우저 안에서 이뤄진다. 초상권 보호, 얼굴 모자이크, face blur, video anonymizer.">
+<meta name="claude:search" content="사진과 영상 속 얼굴을 자동으로 찾아 이모지, 모자이크, 블러, 단색으로 가려 주는 PC용 도구. 파일을 넣고 분석한 뒤 얼굴 목록에서 가림과 공개를 고르고, 놓친 곳은 드래그로 직접 가린 다음 새 파일로 저장한다. 모든 처리는 브라우저 안에서 이뤄진다. 초상권 보호, 얼굴 모자이크, face blur, video anonymizer.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -34,7 +34,7 @@ button,select,input{font:inherit;color:inherit}
 </style>
 <header class="top">
   <h1>얼굴 가림 도우미</h1>
-  <p>영상은 이 PC 밖으로 나가지 않습니다. 얼굴 찾기와 저장 모두 이 브라우저 안에서 처리합니다.</p>
+  <p>사진과 영상은 이 PC 밖으로 나가지 않습니다. 얼굴 찾기와 저장 모두 이 브라우저 안에서 처리합니다.</p>
   <span class="pill" id="modelPill">검출 모델 준비 중</span>
 </header>
 
@@ -97,27 +97,27 @@ button,select,input{font:inherit;color:inherit}
 <main class="work">
   <section class="stage" aria-label="작업 화면">
     <div class="drop" id="drop">
-      <h2>가릴 영상을 여기에 끌어다 놓으세요</h2>
+      <h2>가릴 사진이나 영상을 여기에 끌어다 놓으세요</h2>
       <ol>
-        <li>영상을 넣고 <b>얼굴 찾기</b>를 누릅니다.</li>
-        <li>찾은 사람은 모두 머리가 가려진 상태로 시작합니다. 공개할 사람은 골라서 풀고, 필요하면 나온 구간마다 따로 켜고 끕니다.</li>
-        <li>놓친 곳은 화면을 드래그해 직접 가린 뒤 <b>가린 영상 만들기</b>를 누릅니다.</li>
+        <li>사진이나 영상을 넣고 <b>얼굴 찾기</b>를 누릅니다.</li>
+        <li>찾은 사람은 모두 머리가 가려진 상태로 시작합니다. 공개할 사람은 골라서 풀면 됩니다. 영상은 나온 구간마다 따로 켜고 끌 수 있습니다.</li>
+        <li>놓친 곳은 화면을 드래그해 직접 가린 뒤 <b>가린 사진 만들기</b>나 <b>가린 영상 만들기</b>를 누릅니다.</li>
       </ol>
-      <button class="btn primary" id="pick" type="button">영상 파일 선택</button>
-      <input type="file" id="file" accept="video/*" hidden>
-      <small>MP4(H.264) 영상을 권장합니다. 크롬이나 엣지에서 가장 잘 동작합니다.</small>
+      <button class="btn primary" id="pick" type="button">사진·영상 파일 선택</button>
+      <input type="file" id="file" accept="image/*,video/*,.heic,.heif,.hif" hidden>
+      <small>사진은 JPG, PNG, WebP, HEIC, AVIF, GIF, BMP를 한 장씩 열 수 있습니다. 영상은 MP4(H.264)를 권장합니다. 크롬이나 엣지에서 가장 잘 동작합니다.</small>
     </div>
     <div id="player" hidden>
-      <div class="fileRow"><b id="fileName"></b><span id="fileMeta"></span><button class="btn" id="another" type="button">다른 영상</button></div>
+      <div class="fileRow"><b id="fileName"></b><span id="fileMeta"></span><button class="btn" id="another" type="button">다른 파일</button></div>
       <div class="canvasWrap"><canvas id="view" width="1280" height="720"></canvas></div>
-      <div class="transport">
+      <div class="transport vonly">
         <button class="btn" id="play" type="button">재생</button>
         <button class="btn" id="prevF" type="button" aria-label="이전 프레임" title="이전 프레임">◀</button>
         <button class="btn" id="nextF" type="button" aria-label="다음 프레임" title="다음 프레임">▶</button>
         <input type="range" id="seek" min="0" max="1" step="0.01" value="0" aria-label="재생 위치">
         <span id="clock">0:00 / 0:00</span>
       </div>
-      <canvas id="strip" width="1200" height="76" aria-label="얼굴이 나온 구간"></canvas>
+      <canvas id="strip" class="vonly" width="1200" height="76" aria-label="얼굴이 나온 구간"></canvas>
       <div class="overlapRow" id="sceneRow" hidden>
         <i class="cut" aria-hidden="true"></i><span id="sceneMsg"></span>
         <button class="btn" id="sceneOff" type="button">이 장면 모두 끄기</button>
@@ -134,17 +134,17 @@ button,select,input{font:inherit;color:inherit}
           <div class="editInfo"><b id="editWho">선택한 가림 없음</b><span id="editSpan">화면의 가림이나 오른쪽 목록에서 고르세요.</span></div>
           <div class="editBtns">
             <button class="btn" id="editTog" type="button" disabled>모든 구간 끄기</button>
-            <button class="btn" id="resetSpan" type="button" disabled title="자른 자리와 끈 구간을 모두 없앱니다">구간 초기화</button>
+            <button class="btn vonly" id="resetSpan" type="button" disabled title="자른 자리와 끈 구간을 모두 없앱니다">구간 초기화</button>
             <button class="btn" id="undo" type="button" disabled title="Ctrl+Z">되돌리기</button>
           </div>
         </div>
-        <div class="chips" id="chips" role="group" aria-label="나온 구간" hidden></div>
+        <div class="chips vonly" id="chips" role="group" aria-label="나온 구간" hidden></div>
         <div class="emojiRow" id="emojiRow" role="group" aria-label="이 사람의 이모지" hidden>
           <span id="emojiBtns"></span>
           <input type="text" id="emojiAny" maxlength="16" placeholder="다른 이모지" aria-label="다른 이모지 입력" title="윈도우에서는 Win + 마침표(.)로 이모지를 고를 수 있습니다" autocomplete="off">
           <small id="emojiHint" hidden>이모지만 넣을 수 있습니다. Win + 마침표(.)를 눌러 보세요.</small>
         </div>
-        <div class="editBtns" id="editActs" hidden>
+        <div class="editBtns vonly" id="editActs" hidden>
           <button class="btn primary" id="togBlock" type="button" disabled>이 구간 끄기</button>
           <button class="btn" id="cut" type="button" disabled title="지금 화면에서 구간을 둘로 나눕니다. 나눈 뒤 한쪽만 끌 수 있습니다">여기서 자르기</button>
           <button class="btn" id="offBefore" type="button" disabled title="이 구간의 처음부터 지금 화면 직전까지 끕니다. 다른 구간은 그대로입니다">앞부분 끄기</button>
@@ -152,7 +152,7 @@ button,select,input{font:inherit;color:inherit}
           <button class="btn" id="extend" type="button" hidden title="가장 가까운 구간의 가림을 지금 화면까지 늘립니다">가까운 가림을 여기까지 늘리기</button>
         </div>
       </div>
-      <p class="hint">가림을 클릭해 고르면 그 사람만의 이모지를 정하고, 나온 구간마다 따로 켜고 끌 수 있습니다. 한 구간의 일부만 끄려면 여기서 자르기로 나누세요. 겹친 곳은 다시 클릭하면 다음 것이 선택됩니다. 놓친 곳은 화면을 드래그해 직접 가리세요.</p>
+      <p class="hint" data-photo="가림을 클릭해 고르면 그 사람만의 이모지를 정하거나 가림을 끌 수 있습니다. 겹친 곳은 다시 클릭하면 다음 것이 선택됩니다. 놓친 곳은 화면을 드래그해 직접 가리세요. 저장하기 전에 뒤쪽의 작은 얼굴과 거울, 액자 속 얼굴도 살펴보세요.">가림을 클릭해 고르면 그 사람만의 이모지를 정하고, 나온 구간마다 따로 켜고 끌 수 있습니다. 한 구간의 일부만 끄려면 여기서 자르기로 나누세요. 겹친 곳은 다시 클릭하면 다음 것이 선택됩니다. 놓친 곳은 화면을 드래그해 직접 가리세요.</p>
     </div>
     <video id="src" playsinline preload="auto"></video>
   </section>
@@ -189,7 +189,8 @@ button,select,input{font:inherit;color:inherit}
   details summary{cursor:pointer;font-size:14px;font-weight:500;color:var(--muted)}
   details .note{margin:6px 0}
   .transport .btn{padding:8px 10px}
-  #result video{width:100%;border-radius:8px;background:#000}
+  #result video,#result img{width:100%;border-radius:8px;background:#000}
+  .photo .vonly{display:none!important}
   </style>
   <aside class="panel" aria-label="조작 패널">
     <section class="card">
@@ -205,7 +206,7 @@ button,select,input{font:inherit;color:inherit}
           <option value="normal" selected>보통 (교실 전경)</option>
           <option value="fine">정밀 (멀리 있는 작은 얼굴, 느림)</option>
         </select></div>
-      <div class="field"><label for="interval">분석 간격</label>
+      <div class="field vonly"><label for="interval">분석 간격</label>
         <select id="interval">
           <option value="frame">매 프레임 (가장 정확, 느림)</option>
           <option value="0.1">0.1초마다 (움직임 많음)</option>
@@ -213,7 +214,7 @@ button,select,input{font:inherit;color:inherit}
           <option value="0.4">0.4초마다 (빠르게 훑기)</option>
         </select></div>
       <div class="field"><label for="sens">민감도</label><input type="range" id="sens" min="1" max="5" step="1" value="3"></div>
-      <div class="field"><label for="follow">놓쳐도 따라가기</label>
+      <div class="field vonly"><label for="follow">놓쳐도 따라가기</label>
         <select id="follow">
           <option value="0">끔</option>
           <option value="1" selected>1초까지</option>
@@ -227,7 +228,7 @@ button,select,input{font:inherit;color:inherit}
         </select></div>
       <div class="row">
         <button class="btn primary" id="analyze" type="button" disabled>얼굴 찾기</button>
-        <span class="note" id="analyzeMsg">영상을 먼저 넣어 주세요.</span>
+        <span class="note" id="analyzeMsg">사진이나 영상을 먼저 넣어 주세요.</span>
       </div>
       <progress id="analyzeBar" max="1" value="0" hidden></progress>
     </section>
@@ -271,7 +272,7 @@ button,select,input{font:inherit;color:inherit}
           <option value="face">얼굴만</option>
         </select></div>
       <div class="field"><label for="maskScale">가림 크기</label><input type="range" id="maskScale" min="1.1" max="2.4" step="0.1" value="1.6"></div>
-      <div class="field"><label for="manualSpan">직접 가림 구간</label>
+      <div class="field vonly"><label for="manualSpan">직접 가림 구간</label>
         <select id="manualSpan">
           <option value="4" selected>지금 앞뒤 2초</option>
           <option value="10">지금 앞뒤 5초</option>
@@ -297,14 +298,14 @@ button,select,input{font:inherit;color:inherit}
     </section>
 
     <section class="card">
-      <h2><i>4</i>가린 영상 만들기</h2>
-      <div class="field"><label for="outRes">해상도</label>
+      <h2><i>4</i><span data-photo="가린 사진 만들기">가린 영상 만들기</span></h2>
+      <div class="field vonly"><label for="outRes">해상도</label>
         <select id="outRes">
           <option value="1080" selected>1080p 이하</option>
           <option value="720">720p 이하</option>
           <option value="src">원본 그대로</option>
         </select></div>
-      <div class="field"><label for="audioMode">소리</label>
+      <div class="field vonly"><label for="audioMode">소리</label>
         <select id="audioMode">
           <option value="keep" selected>그대로 넣기</option>
           <option value="mute">빼기 (이름 부르는 소리 보호)</option>
@@ -316,6 +317,7 @@ button,select,input{font:inherit;color:inherit}
       <progress id="exportBar" max="1" value="0" hidden></progress>
       <div id="result" hidden>
         <video id="resultVideo" controls playsinline></video>
+        <img id="resultPhoto" alt="가린 사진" hidden>
         <div class="row" style="margin-top:8px">
           <button class="btn primary" id="save" type="button">파일로 저장</button>
           <span class="note" id="saveMsg"></span>

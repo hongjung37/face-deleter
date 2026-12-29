@@ -33,11 +33,13 @@ SHEET = """async n => { const S = window.__faceTool, v = document.getElementById
   return c.toDataURL('image/jpeg', 0.85); }"""
 
 # 저장한 영상이 미리보기와 같은 프레임에 같은 가림을 그렸는지 본다. 전환 직전·직후에서 가림이 한 프레임만 밀려도 얼굴이 드러난다
-SAME = """async () => { const S = window.__faceTool, f = 1 / S.fps, r = document.createElement('video'); r.muted = true; r.src = S.result.url; await new Promise((ok, no) => { r.onloadeddata = ok; r.onerror = no; });
-  const T = [0.5 * f, ...[0.2, 0.4, 0.6, 0.8].map(k => (Math.floor(S.dur * k / f) + 0.5) * f), ...S.scenes.flatMap(c => [c - 0.5 * f, c + 0.5 * f])], W = 96, H = Math.round(96 * S.H / S.W), mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; return [c, g]; };
-  const [a, ag] = mk(W, H), [b, bg] = mk(W, H), [full, fg] = mk(S.W, S.H), at = (v, t) => new Promise(ok => { v.requestVideoFrameCallback((n, m) => ok(m.mediaTime)); v.currentTime = t; }), out = [];
-  for (const t of T) { const m = await Promise.race([at(document.getElementById('src'), t), new Promise(ok => setTimeout(() => ok(S.frameT), 1500))]); S.api.paintFrame(fg, S.W, m, false); ag.drawImage(full, 0, 0, W, H); await Promise.race([at(r, t), new Promise(ok => setTimeout(ok, 1500))]); bg.drawImage(r, 0, 0, W, H);
-    const x = ag.getImageData(0, 0, W, H).data, y = bg.getImageData(0, 0, W, H).data; let s = 0; for (let i = 0; i < x.length; i++) s += Math.abs(x[i] - y[i]); out.push([+t.toFixed(2), +(s / (W * H * 3)).toFixed(1)]); }
+SAME = """async shift => { const S = window.__faceTool, f = 1 / S.fps, W = S.W, H = S.H, src = document.getElementById('src'), r = document.createElement('video'); r.muted = true; r.src = S.result.url; await new Promise((ok, no) => { r.onloadeddata = ok; r.onerror = no; });
+  const T = [0.5 * f, ...[0.2, 0.4, 0.6, 0.8].map(k => (Math.floor(S.dur * k / f) + 0.5) * f), ...S.scenes.flatMap(c => [c - 0.5 * f, c + 0.5 * f])], mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c.getContext('2d', { willReadFrequently: true }); }, a = mk(), b = mk(), out = [];
+  const at = (v, t) => new Promise(ok => { v.addEventListener('seeked', () => setTimeout(ok, 120), { once: true }); v.currentTime = t; });   // 옮긴 직후에는 앞 화면이 그려질 때가 있어 잠깐 기다린다
+  const diff = (x, y, w, h) => { const p = a.getImageData(x, y, w, h).data, q = b.getImageData(x, y, w, h).data; let s = 0; for (let i = 0; i < p.length; i++) s += Math.abs(p[i] - q[i]); return s / (w * h * 3); };
+  for (const t of T) { await at(src, t); S.api.paintFrame(a, W, S.frameT, false); await at(r, t + shift * f); b.drawImage(r, 0, 0, W, H); let d = diff(0, 0, W, H);   // 줄이지 않고 원본 크기로 견준다. 줄이면 무늬가 많은 화면이 어긋난 것처럼 나온다
+    for (const m of S.api.masksAt(S.frameT)) { const x = Math.max(0, Math.round(m.r.x)), y = Math.max(0, Math.round(m.r.y)), w = Math.min(W, Math.round(m.r.x + m.r.w)) - x, h = Math.min(H, Math.round(m.r.y + m.r.h)) - y; if (w > 8 && h > 8) d = Math.max(d, diff(x, y, w, h) / 2.5); }   // 가림 안쪽: 맞으면 3~11, 가림이 빠지면 45를 넘는다
+    out.push([+t.toFixed(2), +d.toFixed(1)]); }
   return { how: S.result.how, frames: S.result.frames, seconds: +S.result.seconds.toFixed(1), diff: out }; }"""
 
 
@@ -76,7 +78,7 @@ async def main():
             if await pg.evaluate("document.getElementById('ask').open"): print('저장 전 경고:', (await pg.inner_text('#askList')).replace('\n', ' ')); await pg.click('#askYes')
             await pg.wait_for_function("window.__faceTool.busy === null && (!document.getElementById('result').hidden || /못했|않습니다/.test(document.getElementById('exportMsg').textContent))", timeout=int(s['duration'] * 6000 + 120000))
             print(await pg.inner_text('#exportMsg'))
-            q = await pg.evaluate(SAME); bad = [t for t, d in q['diff'] if d > 8]
+            q = await pg.evaluate(SAME, 0); bad = [t for t, d in q['diff'] if d > 8]
             print('저장 방식:', {'frames': '프레임 단위', 'record': '녹화'}[q['how']], '· 프레임', q['frames'], '·', q['seconds'], '초 · 미리보기와 차이 최대', max(d for _, d in q['diff']), '· 어긋난 곳:', bad or '없음')
             async with pg.expect_download() as d: await pg.click('#save')
             f = await d.value; path = OUT / f.suggested_filename; await f.save_as(path); print('저장한 영상:', path)

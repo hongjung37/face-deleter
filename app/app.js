@@ -13,28 +13,41 @@ function setPill(kind, text) { const p = $('modelPill'); p.className = 'pill ' +
 modelReady.then(() => { E.hasPose() ? setPill('ok', '검출 모델 준비됨') : setPill('bad', '모델 하나를 불러오지 못했습니다. 등 돌린 사람을 놓칠 수 있으니 새로고침해 주세요'); refreshButtons(); },
   e => { console.error(e); setPill('bad', '검출 모델을 불러오지 못했습니다'); });
 
-/* ---------- 영상 불러오기 ---------- */
-function loadFile(f) {
-  if (!f) return;
-  if (!f.type.startsWith('video/')) { $('analyzeMsg').textContent = '영상 파일만 열 수 있습니다.'; return; }
-  if (S.busy) return;
-  $('result').hidden = true; E.open(f);
+/* ---------- 사진이나 영상 불러오기 ---------- */
+async function loadFile(f) {
+  if (!f || S.busy) return;
+  const msg = $('analyzeMsg'), kind = E.kindOf(f); msg.className = 'note';
+  if (!kind) { msg.textContent = '사진이나 영상 파일만 열 수 있습니다.'; return; }
+  if (kind === 'video') { $('result').hidden = true; E.open(f); return; }
+  msg.textContent = '사진을 여는 중'; const wait = E.openPhoto(f); refreshButtons();
+  try { await wait; } catch (e) { console.error(e); msg.textContent = e.say || '이 사진은 열 수 없습니다.'; msg.className = 'note warn'; refreshButtons(); return; }
+  $('result').hidden = true; setKind(); fitView();
+  $('fileMeta').textContent = `${S.W}×${S.H} · ${(S.file.size / 1048576).toFixed(1)}MB${S.note ? ' · ' + S.note : ''}`;
+  renderLists(); refreshButtons(); render();
+}
+function setKind() {   // 사진이면 시간과 소리에 관한 조작을 숨기고 글을 바꾼다. 바꿀 글은 html의 data-photo에 있다
+  const on = !!S.photo; document.body.classList.toggle('photo', on);
+  for (const e of document.querySelectorAll('[data-photo]')) { if (e.dataset.video == null) e.dataset.video = e.textContent; e.textContent = on ? e.dataset.photo : e.dataset.video; }
+}
+function fitView() {
+  const k = Math.min(1, 1280 / S.W);
+  view.width = Math.round(S.W * k); view.height = Math.round(S.H * k);
+  $('fileName').textContent = S.file.name; $('drop').hidden = true; $('player').hidden = false;
+  $('exportMsg').className = $('analyzeMsg').className = 'note'; $('exportMsg').textContent = S.photo ? '원본 크기로 저장합니다.' : '만드는 동안 이 탭을 열어 두세요.';
+  $('analyzeMsg').textContent = '준비됐습니다.';
 }
 video.addEventListener('loadedmetadata', async () => {
   if (!E.measure()) return videoError();
-  const k = Math.min(1, 1280 / S.W);
-  view.width = Math.round(S.W * k); view.height = Math.round(S.H * k);
+  setKind(); fitView();
   $('seek').max = S.dur; $('seek').value = 0;
-  $('fileName').textContent = S.file.name;
   $('fileMeta').textContent = `${S.W}×${S.H} · ${fmt(S.dur)} · ${(S.file.size / 1048576).toFixed(1)}MB`;
-  $('drop').hidden = true; $('player').hidden = false;
-  $('analyzeMsg').textContent = '준비됐습니다.';
   renderLists(); refreshButtons();
   await seekTo(0); render();
   await E.probeFps(() => { render(); refreshButtons(); });
   $('fileMeta').textContent += ` · ${Math.round(S.fps * 100) / 100}fps`;
 });
 function videoError() {
+  if (S.photo) return; setKind();
   $('drop').hidden = false; $('player').hidden = true; S.file = null;
   $('analyzeMsg').textContent = '이 브라우저가 열 수 없는 영상입니다. MP4(H.264)로 바꿔서 다시 넣어 주세요.';
   refreshButtons();
@@ -95,6 +108,7 @@ function faceRow(tr, label, sub) {
   li.append(pick, b); return li;
 }
 const spanText = k => {
+  if (S.photo) return '';
   const B = blocks(k), n = segments(k).length, off = B.filter(q => !q.on).length;
   return `${fmt1(startOf(k))} – ${fmt1(endOf(k))}` + (n > 1 ? ` · ${n}번 나옴` : '') + (off && (k.masked || k.t0 != null) ? ` · ${off}구간 꺼짐` : '');
 };
@@ -136,7 +150,7 @@ function renderLists() {
     if (S.scenes.length && tr.sc !== head) list.appendChild(sceneHead(head = tr.sc));
     list.appendChild(faceRow(tr, `사람 ${i + 1}`, spanText(tr)));
   });
-  weak.forEach((tr, i) => wl.appendChild(faceRow(tr, `후보 ${i + 1}`, `${S.scenes.length ? `장면 ${tr.sc + 1} · ` : ''}${spanText(tr)} · ${tr.reason}`)));
+  weak.forEach((tr, i) => wl.appendChild(faceRow(tr, `후보 ${i + 1}`, `${S.scenes.length ? `장면 ${tr.sc + 1} · ` : ''}${S.photo ? '' : spanText(tr) + ' · '}${tr.reason}`)));
   $('weakBox').hidden = !weak.length; $('weakSum').textContent = `걸러낸 후보 ${weak.length}개`;
   const ml = $('manualList'); ml.textContent = '';
   S.manual.forEach((m, i) => {
@@ -260,7 +274,7 @@ function refreshEditBar(t) {
   $('editSpan').textContent = x ? spanText(x) : '화면의 가림이나 오른쪽 목록에서 고르세요.';
   refreshChips(x, t); refreshEmoji(x);
   const off = !x || !!S.busy, q = x && blockAt(x, t), whole = x && (x.t0 != null || x.masked), on = q && whole && q.on;
-  $('editTog').disabled = off; $('editTog').textContent = x && x.t0 != null ? '삭제' : x && !x.masked ? '모든 구간 가리기' : '모든 구간 끄기';
+  $('editTog').disabled = off; $('editTog').textContent = x && x.t0 != null ? '삭제' : x && !x.masked ? (S.photo ? '가리기' : '모든 구간 가리기') : S.photo ? '가림 끄기' : '모든 구간 끄기';
   $('togBlock').disabled = off || !q; $('togBlock').textContent = !q ? '여기에는 가림이 없음' : on ? '이 구간 끄기' : '이 구간 가리기';
   const inside = q && t > q.a + 0.02;
   $('cut').disabled = off || !inside; $('offBefore').disabled = $('offAfter').disabled = off || !inside || !on;
@@ -300,7 +314,7 @@ function refreshStyle() {
   $('cellVal').textContent = `${n}칸`; $('blurVal').textContent = ['', '약하게', '조금 약하게', '보통', '강하게', '아주 강하게'][b];
   const weak = (st === 'mosaic' && n > 8) || (st === 'blur' && b < 3);
   $('styleWarn').hidden = !weak;
-  $('styleWarn').textContent = st === 'blur' ? '이 정도 블러는 아는 사람이 알아볼 수 있습니다. 공개할 영상이면 보통 이상으로 하세요.' : '칸이 잘아서 아는 사람이 알아볼 수 있습니다. 공개할 영상이면 8칸 이하로 하세요.';
+  $('styleWarn').textContent = st === 'blur' ? '이 정도 블러는 아는 사람이 알아볼 수 있습니다. 공개할 것이면 보통 이상으로 하세요.' : '칸이 잘아서 아는 사람이 알아볼 수 있습니다. 공개할 것이면 8칸 이하로 하세요.';
 }
 for (const id of ['maskStyle', 'emojiPick', 'emojiMosaic', 'cells', 'blurPower', 'shape', 'feather', 'maskScale', 'area']) $(id).addEventListener('input', () => { refreshStyle(); if (!S.busy) render(); });
 refreshStyle();
@@ -320,7 +334,7 @@ view.addEventListener('pointerup', e => {
   if (!down) return; const p = toVideo(e), t = video.currentTime;
   if (S.drag) {
     const span = $('manualSpan').value;
-    const m = Object.assign({}, S.drag, span === 'all' ? { t0: 0, t1: S.dur } : { t0: Math.max(sceneSpan(sceneOf(t))[0], t - span / 2), t1: Math.min(sceneSpan(sceneOf(t))[1], t + span / 2) });
+    const m = Object.assign({}, S.drag, span === 'all' || S.photo ? { t0: 0, t1: S.dur } : { t0: Math.max(sceneSpan(sceneOf(t))[0], t - span / 2), t1: Math.min(sceneSpan(sceneOf(t))[1], t + span / 2) });
     if (m.w > 4 && m.h > 4) { remember(); S.manual.push(m); S.sel = m; }
     S.drag = null;
   } else {
@@ -359,10 +373,10 @@ async function exportVideo() {
       start: () => { $('result').hidden = true; bar.hidden = false; bar.value = 0; refreshButtons(); },
       frame: (t, c) => { vctx.drawImage(c, 0, 0, view.width, view.height); bar.value = t / S.dur; $('seek').value = t; $('clock').textContent = fmt1(t) + ' / ' + fmt1(S.dur); },
       status: s => { msg.textContent = s; } });
-  } catch (e) { console.error(e); bad = e.unsupported ? '이 브라우저는 영상 저장을 지원하지 않습니다. 크롬이나 엣지에서 열어 주세요.' : '영상을 만들지 못했습니다. 해상도를 낮춰서 다시 해 보세요.'; }
+  } catch (e) { console.error(e); bad = S.photo ? e.say || '사진을 만들지 못했습니다. 크기를 줄인 사진으로 다시 해 보세요.' : e.unsupported ? '이 브라우저는 영상 저장을 지원하지 않습니다. 크롬이나 엣지에서 열어 주세요.' : '영상을 만들지 못했습니다. 해상도를 낮춰서 다시 해 보세요.'; }
   bar.hidden = true; refreshButtons();
   if (r) {
-    $('resultVideo').src = r.url; $('result').hidden = false; $('saveMsg').textContent = '';
+    const v = $('resultVideo'), p = $('resultPhoto'); v.hidden = !!S.photo; p.hidden = !S.photo; v.removeAttribute('src'); p.removeAttribute('src'); (S.photo ? p : v).src = r.url; $('result').hidden = false; $('saveMsg').textContent = '';
     msg.textContent = `완성: ${(r.blob.size / 1048576).toFixed(1)}MB (${r.ext}). 아래에서 확인하고 저장하세요.` + (L.length ? ' 주의: ' + L.join(' ') : ''); if (L.length) msg.className = 'note warn';
   } else msg.textContent = bad || '중단했습니다.';
   await seekTo(0); render();
@@ -379,7 +393,7 @@ function refreshButtons() {
   $('analyze').disabled = !has || (S.busy && S.busy !== 'analyze');
   $('analyze').textContent = S.busy === 'analyze' ? '중단' : (S.tracks.length ? '다시 찾기' : '얼굴 찾기');
   $('export').disabled = !has || (S.busy && S.busy !== 'export');
-  $('export').textContent = S.busy === 'export' ? '중단' : '가린 영상 만들기';
+  $('export').textContent = S.busy === 'export' ? '중단' : S.photo ? '가린 사진 만들기' : '가린 영상 만들기';
   $('maskAll').disabled = $('diag').disabled = !!S.busy || !S.tracks.length;
   for (const id of ['play', 'prevF', 'nextF', 'seek', 'another', 'precision', 'interval', 'finder', 'sens', 'follow', 'fpFilter', 'outRes', 'audioMode']) $(id).disabled = !!S.busy;
   refreshEditBar();

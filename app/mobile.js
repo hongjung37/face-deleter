@@ -14,7 +14,7 @@ let lock = null;
 async function awake(on) { try { if (on) lock = await navigator.wakeLock.request('screen'); else if (lock) { const l = lock; lock = null; await l.release(); } } catch (e) { lock = null; } }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && (S.busy === 'analyze' || S.busy === 'export')) awake(true); });
 
-/* ---------- 영상 고르기 → 바로 얼굴 찾기 ---------- */
+/* ---------- 사진이나 영상 고르기 → 바로 얼굴 찾기 ---------- */
 const startMsg = t => { $('startMsg').textContent = t; $('startMsg').hidden = !t; };
 let ready = false;
 modelReady.then(() => { ready = true; if (!E.hasPose()) startMsg('필요한 파일 하나를 불러오지 못했습니다. 이대로 쓰면 등을 돌린 사람을 놓칠 수 있으니, 인터넷 연결을 확인하고 새로고침해 주세요.'); }, e => { console.error(e); startMsg('얼굴 찾는 기능을 불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주세요.'); });
@@ -22,15 +22,30 @@ $('pick').onclick = () => $('file').click();
 $('another').onclick = () => { if (!S.busy) $('file').click(); };
 $('file').onchange = e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f || S.busy) return;
-  if (f.type && !f.type.startsWith('video/')) return startMsg('영상 파일만 열 수 있습니다.');
-  startMsg(''); $('fileName').textContent = f.name; E.open(f);
+  const kind = E.kindOf(f); if (!kind) return tellMsg('사진이나 영상 파일만 열 수 있습니다.');
+  tellMsg(''); if (kind === 'photo') return loadPhoto(f);
+  $('fileName').textContent = f.name; E.open(f);
 };
+function tellMsg(t) { if ($('work').hidden) startMsg(t); else if (t) { $('sumNote').textContent = t; $('sumNote').className = 'warn'; } }   // 작업 중이면 첫 화면 대신 결과 글 자리에 알린다
+async function loadPhoto(f) {
+  $('pick').disabled = $('another').disabled = true; if (!$('work').hidden) busy('사진을 여는 중'); else startMsg('사진을 여는 중');
+  let why = ''; try { await E.openPhoto(f); } catch (e) { console.error(e); why = e.say || '이 사진은 열 수 없습니다.'; }
+  $('pick').disabled = $('another').disabled = false; startMsg('');
+  if (why) { if (!$('work').hidden) busy(null); return tellMsg(why); }
+  $('fileName').textContent = f.name; showWork(1440);
+  busy('얼굴을 찾고 있습니다', ready ? '' : '얼굴 찾는 기능을 불러오는 중 (처음 한 번만 오래 걸립니다)'); render(); analyze();
+}
+function showWork(max) {   // 사진이면 시간과 소리에 관한 조작을 숨기고 글을 바꾼다. 바꿀 글은 html의 data-photo에 있다
+  const on = !!S.photo; document.body.classList.toggle('photo', on);
+  for (const e of document.querySelectorAll('[data-photo]')) { if (e.dataset.video == null) e.dataset.video = e.textContent; e.textContent = on ? e.dataset.photo : e.dataset.video; }
+  const k = Math.min(1, max / Math.max(S.W, S.H)); view.width = Math.round(S.W * k); view.height = Math.round(S.H * k);
+  $('start').hidden = true; $('work').hidden = false; $('done').hidden = true; window.scrollTo(0, 0);
+}
 function bad() { $('work').hidden = true; $('start').hidden = false; S.file = null; startMsg('이 휴대폰에서 열 수 없는 영상입니다. 카메라 설정에서 고효율(HEVC) 영상을 끄고 찍은 영상으로 해 보세요.'); }
-video.addEventListener('error', () => { if (S.file) bad(); });
+video.addEventListener('error', () => { if (S.file && !S.photo) bad(); });
 video.addEventListener('loadedmetadata', async () => {
   if (!E.measure()) return bad();
-  const k = Math.min(1, 960 / Math.max(S.W, S.H)); view.width = Math.round(S.W * k); view.height = Math.round(S.H * k);
-  $('start').hidden = true; $('work').hidden = false; $('done').hidden = true; window.scrollTo(0, 0);
+  showWork(960);
   busy('얼굴을 찾고 있습니다', ready ? '영상을 여는 중' : '얼굴 찾는 기능을 불러오는 중 (처음 한 번만 오래 걸립니다)');
   const file = S.file; await seekTo(0); render(); await E.probeFps(render);
   if (S.file === file) analyze();
@@ -39,12 +54,13 @@ function busy(title, msg) { $('busyBox').hidden = !title; if (title) { $('busyTi
 
 async function analyze() {
   if (S.busy || !S.file) return;
+  opt.precision = S.photo ? { 0.4: 'fast', 0.2: 'normal', 0.1: 'fine' }[opt.interval] : 'normal';   // 사진은 시간 간격 대신 얼마나 잘게 나눠 볼지로 바꾼다
   busy('얼굴을 찾고 있습니다', '준비하고 있습니다'); awake(true); let r = null;
   try { r = await E.analyze({ frame: (t, n, N) => { $('busyBar').value = n / N; render(t); }, status: s => { $('busyMsg').textContent = s; } }); }
   catch (e) { console.error(e); }
   awake(false); busy(null); places = null; at = -1; $('nextMsg').hidden = true;
   const D = E.scanDoubts(); $('sumNote').className = D.length ? 'warn' : ''; $('redo').hidden = !!r && !r.stopped;
-  $('sumNote').textContent = D.length ? D.join(' ') : `${fmt(S.dur)} 길이의 영상에서 얼굴을 찾는 데 ${fmt(r.seconds)} 걸렸습니다.`;
+  $('sumNote').textContent = D.length ? D.join(' ') : S.photo ? [S.note, `얼굴을 찾는 데 ${Math.max(1, Math.round(r.seconds))}초 걸렸습니다. 뒤쪽의 작은 얼굴도 살펴보세요.`].filter(Boolean).join(' ') : `${fmt(S.dur)} 길이의 영상에서 얼굴을 찾는 데 ${fmt(r.seconds)} 걸렸습니다.`;
   const T = r && S.time, s1 = x => x.toFixed(1); $('timeMsg').hidden = !T;
   if (T) $('timeMsg').textContent = `지난번 걸린 시간: 영상 읽기 ${s1(T.read)}초${T.how === 'seek' ? '(느린 방식)' : ''} · 얼굴 찾기 ${s1(T.find)}초 · 나머지 ${s1(Math.max(0, T.all - T.read - T.find))}초`;
   await seekTo(0); refresh();
@@ -106,9 +122,9 @@ function refresh() {
 }
 function refreshSel() {
   const x = S.sel, man = x && x.t0 != null; $('selBox').hidden = !x; view.classList.toggle('move', !!man); if (!x) return;
-  $('selWho').textContent = label(x); $('selSpan').textContent = man ? '손가락으로 옮기고 흰 점으로 크기를 바꾸세요' : `${fmt1(startOf(x))} – ${fmt1(endOf(x))}`;
+  $('selWho').textContent = label(x); $('selSpan').textContent = man ? '손가락으로 옮기고 흰 점으로 크기를 바꾸세요' : S.photo ? '' : `${fmt1(startOf(x))} – ${fmt1(endOf(x))}`;
   $('selAll').textContent = man ? '삭제' : x.masked ? '이 사람 보이기' : '이 사람 가리기';
-  $('selSpanSeg').hidden = !man; if (man) { const all = x.t0 <= 0.01 && x.t1 >= S.dur - 0.01; $('spanAll').checked = all; $('spanNear').checked = !all; }
+  $('selSpanSeg').hidden = !man || !!S.photo; if (man) { const all = x.t0 <= 0.01 && x.t1 >= S.dur - 0.01; $('spanAll').checked = all; $('spanNear').checked = !all; }
   $('selEmoji').hidden = opt.maskStyle !== 'emoji';
   $('selEmoji').replaceChildren(...[''].concat(PICKS).map(v => emoBtn(v, (x.emoji || '') === v, man ? '모자이크' : '기본', () => { if ((x.emoji || '') === v) return; remember(); if (v) x.emoji = v; else delete x.emoji; refresh(); }, $('selEmoji'))));
 }
@@ -185,13 +201,14 @@ $('make').onclick = async () => {
   if (S.busy || !S.file || $('ask').open) return; const L = E.saveDoubts(); if (L.length && !(await ask(L))) return;
   S.sel = null; awake(true); let r = null, msg = '';
   try {
-    r = await E.exportVideo({ start: () => { busy('가린 영상을 만들고 있습니다', '준비하고 있습니다'); window.scrollTo(0, 0); },
+    r = await E.exportVideo({ start: () => { busy(S.photo ? '가린 사진을 만들고 있습니다' : '가린 영상을 만들고 있습니다', '준비하고 있습니다'); window.scrollTo(0, 0); },
       frame: (t, c) => { vctx.drawImage(c, 0, 0, view.width, view.height); $('busyBar').value = t / S.dur; $('clock').textContent = fmt1(t); }, status: s => { $('busyMsg').textContent = s; } });
-  } catch (e) { console.error(e); msg = e.unsupported ? '이 브라우저에서는 영상을 만들 수 없습니다. 크롬에서 열어 주세요.' : '영상을 만들지 못했습니다. 자세한 설정에서 화질을 720p로 바꿔 보세요.'; }
+  } catch (e) { console.error(e); msg = S.photo ? e.say || '사진을 만들지 못했습니다. 크기를 줄인 사진으로 다시 해 보세요.' : e.unsupported ? '이 브라우저에서는 영상을 만들 수 없습니다. 크롬에서 열어 주세요.' : '영상을 만들지 못했습니다. 자세한 설정에서 화질을 720p로 바꿔 보세요.'; }
   awake(false); busy(null); await seekTo(0); refresh(); if (msg) { $('sumNote').textContent = msg; $('sumNote').className = 'warn'; }
   if (!r) return;
   $('doneWarn').textContent = L.join(' '); $('doneWarn').hidden = !L.length;
-  $('resultVideo').src = r.url; $('doneInfo').textContent = `${(r.blob.size / 1048576).toFixed(1)}MB · ${fmt(r.seconds)} 걸렸습니다.`; $('saveMsg').textContent = ''; $('done').hidden = false; $('save').focus({ preventScroll: true });
+  const v = $('resultVideo'), p = $('resultPhoto'); v.hidden = !!S.photo; p.hidden = !S.photo; v.removeAttribute('src'); p.removeAttribute('src'); (S.photo ? p : v).src = r.url;
+  $('doneInfo').textContent = `${(r.blob.size / 1048576).toFixed(1)}MB · ${S.photo ? `${S.W}×${S.H}` : `${fmt(r.seconds)} 걸렸습니다.`}`; $('saveMsg').textContent = ''; $('done').hidden = false; $('save').focus({ preventScroll: true });
 };
 $('back').onclick = () => { $('resultVideo').pause(); $('done').hidden = true; $('make').focus({ preventScroll: true }); };
 $('save').onclick = async () => { if (!S.result) return; $('saveMsg').textContent = '저장하는 중'; $('saveMsg').textContent = await E.saveBlob(S.result.blob, E.outName()); };
