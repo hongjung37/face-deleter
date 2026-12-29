@@ -52,7 +52,7 @@ async def one(pg, path, out):
     from PIL import Image
     mob = A.mobile; await pg.set_input_files('#file', str(path)); note = '#startMsg' if mob else '#analyzeMsg'
     await pg.wait_for_function("window.__faceTool.busy !== 'open' && (window.__faceTool.photo || /없습니다|못했|않습니다/.test(document.querySelector('%s').textContent))" % note, timeout=60000)
-    if not await pg.evaluate("!!window.__faceTool.photo && window.__faceTool.file.name === %r" % path.name): return {'error': await pg.inner_text(note)}
+    if not await pg.evaluate("!!window.__faceTool.photo && window.__faceTool.file.name === %r" % path.name): return {'error': await pg.inner_text('#sumNote' if mob and await pg.is_visible('#work') else note)}   # 모바일은 다른 파일이 열려 있으면 결과 글 자리에 알린다
     if not mob: await pg.select_option('#precision', A.precision); await pg.click('#analyze')
     await pg.wait_for_function("window.__faceTool.busy === null && window.__faceTool.scan !== 'none'", timeout=180000)
     r = await pg.evaluate(INFO); r['bad'], r['n'] = await pg.evaluate(OPAQUE)
@@ -82,7 +82,7 @@ async def main():
             out = pathlib.Path(A.out) if A.out else ROOT / 'tests' / 'out' / src.stem; out.mkdir(parents=True, exist_ok=True)
             for name, path, want in variants(src, out) if A.formats else [(src.name, src, ())]:
                 r = await one(pg, path, out)
-                if 'error' in r: ok = want is None
+                if 'error' in r: ok = want is None and '열 수 없습니다' in r['error']
                 else: ok = want is not None and r['size'] == (r['w'], r['h']) and (not want or r['size'] == want) and not r['bad'] and not r['meta'] and r['scan'] == 'done'
                 fail += not ok; print('통과' if ok else '실패', name, r, flush=True)
         if outside: fail += 1
