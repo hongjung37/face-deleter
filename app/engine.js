@@ -728,6 +728,7 @@ function smooth(tr, r) {
     return Object.assign({}, c, { x: x / n - w / n / 2, y: y / n - h / n / 2, w: w / n, h: h / n });
   });
 }
+const SAFE_SCALE = 1.1;   // 가림 크기가 이보다 작으면 얼굴 상자를 다 덮지 못한다. 가림을 머리 쪽으로 조금 올려 그리므로 턱부터 드러난다. 화면 쪽에서 알린다
 function maskRect(b) {
   const head = opt.area === 'head', f = Math.max(b.w, b.h), s = f * +opt.maskScale * (head ? 1.12 : 1);
   return { x: b.x + b.w / 2 - s / 2, y: b.y + b.h / 2 - s / 2 - (head ? 0.1 * f : 0), w: s, h: s };
@@ -856,7 +857,7 @@ function outline(ctx, r, k0, color, label, solid) {
 }
 
 /* ---------- 분석 실행 ----------
-   h.start()  상태를 비운 직후   h.frame(t, 끝난 수, 전체 수)  표본 하나를 볼 때마다   h.status(글)  안내가 바뀔 때 */
+   h.start()  상태를 비운 직후   h.frame(t, 끝난 수, 전체 수, 그릴지)  표본 하나를 볼 때마다. 그릴지가 참일 때만 화면을 다시 그린다   h.status(글)  안내가 바뀔 때 */
 async function analyze(h = {}) {
   say = h.status || (() => {}); S.busy = 'analyze'; S.cancel = false;
   try { await modelReady; } catch (e) { S.busy = null; S.scan = 'error'; throw e; }
@@ -871,7 +872,7 @@ async function analyze(h = {}) {
   const t0 = performance.now(), f = 1 / (S.fps || 30); clock.read = clock.find = 0; past.clear();
   const alt = opt.light === 'on' && poseModel && opt.finder === 'head' && !perFrame;   // 한 번 걸러 한 번은 가볍게 본다
   const look = async (t, light) => { await show(t); grabFrame(); assign(t, await detectFrame(mode, conf, light)); };
-  let pt = null, pth = null;
+  let pt = null, pth = null, drawn = -1e9;
   try {
     await openReader(); const how = reader ? 'frames' : 'seek';
     for (let i = 0; i < N && !S.cancel; i++) {
@@ -885,7 +886,8 @@ async function analyze(h = {}) {
       }
       pt = t; pth = th;
       await look(t, alt && i % 2 === 1); S.seen = i + 1 < N ? t : S.dur;
-      if (reader) reader.preview(); if (h.frame) h.frame(t, i + 1, N);
+      const draw = performance.now() - drawn > 1000;   // 가림을 그리는 일은 폰에서 느리다. 찾기에는 필요 없으니 1초에 한 번만 보여 준다
+      if (draw && reader) reader.preview(); if (h.frame) h.frame(t, i + 1, N, draw); if (draw) drawn = performance.now();
       const el = (performance.now() - t0) / 1000, left = el / (i + 1) * (N - i - 1);
       say(`${Math.round((i + 1) / N * 100)}% · 남은 시간 약 ${fmt(left)}`);
     }
@@ -1119,7 +1121,7 @@ async function saveBlob(data, filename) {   // 저장 결과를 화면에 보여
 const outName = () => (S.file.name.replace(/\.[^.]+$/, '') || (S.photo ? '사진' : '영상')).replace(/[^\p{L}\p{N} ._-]/gu, '_') + `_얼굴가림.${S.result.ext}`;
 
 window.__faceTool = S; S.api = { opt, detectRegion, seekTo, shapeTile, paintFrame, masksAt, SHAPES }; // 점검용
-return { S, EMOJI, PICKS, SURE_TIME, fmt, fmt1, nextFrame, seekTo, modelReady, hasPose: () => !!poseModel, kindOf, open, openPhoto, measure, probeFps, analyze, scanDoubts, saveDoubts, exportVideo, saveBlob, outName,
+return { S, EMOJI, PICKS, SURE_TIME, SAFE_SCALE, fmt, fmt1, nextFrame, seekTo, modelReady, hasPose: () => !!poseModel, kindOf, open, openPhoto, measure, probeFps, analyze, scanDoubts, saveDoubts, exportVideo, saveBlob, outName,
   sceneOf, sceneSpan, boxAt, inRange, segments, blocks, startOf, endOf, blockAt, maskRect, masksAt, paintFrame, findOverlaps, hitsAt,
   frameStart, remember, undo, setBlock, flip, addCut, firstEmoji };
 };

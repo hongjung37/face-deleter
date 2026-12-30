@@ -77,7 +77,7 @@ async function analyze() {
   try {
     const r = await E.analyze({
       start: () => { $('result').hidden = true; bar.hidden = false; refreshButtons(); renderLists(); },
-      frame: (t, n, N) => { bar.value = n / N; render(t); if (n % 10 === 0) renderLists(); },
+      frame: (t, n, N, draw) => { bar.value = n / N; if (draw) { render(t); renderLists(); } },
       status: s => { msg.textContent = s; } });
     msg.textContent = (r.stopped ? '찾은 데까지: ' : '끝났습니다. ') + (S.scenes.length ? `장면 ${S.scenes.length + 1}개, ` : '') + `${r.kept}명` + (r.weak ? `, 걸러낸 후보 ${r.weak}개.` : '.');
   } catch (e) { console.error(e); msg.textContent = '다시 눌러 주세요.'; }
@@ -313,7 +313,7 @@ function refreshStyle() {
   $('shapeField').hidden = $('featherField').hidden = st === 'emoji' && !mosaic; $('featherVal').textContent = `${$('feather').value}%`;
   $('cellVal').textContent = `${n}칸`; $('blurVal').textContent = ['', '약하게', '조금 약하게', '보통', '강하게', '아주 강하게'][b];
   const weak = (st === 'mosaic' && n > 8) || (st === 'blur' && b < 3);
-  $('styleWarn').hidden = !weak;
+  $('styleWarn').hidden = !weak; $('scaleVal').textContent = `${Math.round($('maskScale').value * 100)}%`; $('scaleWarn').hidden = +$('maskScale').value >= E.SAFE_SCALE;
   $('styleWarn').textContent = st === 'blur' ? '이 정도 블러는 아는 사람이 알아볼 수 있습니다. 공개할 것이면 보통 이상으로 하세요.' : '칸이 잘아서 아는 사람이 알아볼 수 있습니다. 공개할 것이면 8칸 이하로 하세요.';
 }
 for (const id of ['maskStyle', 'emojiPick', 'emojiMosaic', 'cells', 'blurPower', 'shape', 'feather', 'maskScale', 'area']) $(id).addEventListener('input', () => { refreshStyle(); if (!S.busy) render(); });

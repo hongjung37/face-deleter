@@ -56,7 +56,7 @@ async function analyze() {
   if (S.busy || !S.file) return;
   opt.precision = S.photo ? { 0.4: 'fast', 0.2: 'normal', 0.1: 'fine' }[opt.interval] : 'normal';   // 사진은 시간 간격 대신 얼마나 잘게 나눠 볼지로 바꾼다
   busy('얼굴을 찾고 있습니다', '준비하고 있습니다'); awake(true); let r = null;
-  try { r = await E.analyze({ frame: (t, n, N) => { $('busyBar').value = n / N; render(t); }, status: s => { $('busyMsg').textContent = s; } }); }
+  try { r = await E.analyze({ frame: (t, n, N, draw) => { $('busyBar').value = n / N; if (draw) render(t); }, status: s => { $('busyMsg').textContent = s; } }); }
   catch (e) { console.error(e); }
   awake(false); busy(null); places = null; at = -1; $('nextMsg').hidden = true;
   const D = E.scanDoubts(); $('sumNote').className = D.length ? 'warn' : ''; $('redo').hidden = !!r && !r.stopped;
@@ -182,7 +182,7 @@ function refreshStyle() {
   $('baseEmoji').hidden = st !== 'emoji';
   $('baseEmoji').replaceChildren(...PICKS.concat('mix').map(v => { const e = emoBtn(v === 'mix' ? '' : v, opt.emojiPick === v, '모두 다르게', () => { opt.emojiPick = v; refresh(); }, $('baseEmoji')); return e; }));
   $('underOpt').hidden = st !== 'emoji'; $('cellOpt').hidden = st === 'blur' || (st === 'emoji' && opt.emojiMosaic === 'off'); $('blurOpt').hidden = st !== 'blur';
-  $('scaleVal').textContent = `${Math.round(opt.maskScale * 100)}%`; $('cellVal').textContent = `${n}칸`; $('blurVal').textContent = ['', '약하게', '조금 약하게', '보통', '강하게', '아주 강하게'][b];
+  $('scaleVal').textContent = `${Math.round(opt.maskScale * 100)}%`; $('scaleWarn').hidden = +opt.maskScale >= E.SAFE_SCALE; $('cellVal').textContent = `${n}칸`; $('blurVal').textContent = ['', '약하게', '조금 약하게', '보통', '강하게', '아주 강하게'][b];
   const bare = st === 'emoji' && opt.emojiMosaic === 'off', weak = bare || (st === 'mosaic' && n > 8) || (st === 'blur' && b < 3); $('weakMsg').hidden = !weak;
   $('weakMsg').textContent = bare ? '이모지 모양에 따라 얼굴 가장자리가 조금 보일 수 있습니다.' : st === 'blur' ? '이 정도 블러는 아는 사람이 알아볼 수 있습니다. 보통 이상으로 하세요.' : '칸이 잘아서 아는 사람이 알아볼 수 있습니다. 8칸 이하로 하세요.';
 }

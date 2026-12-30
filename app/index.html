@@ -271,7 +271,9 @@ button,select,input{font:inherit;color:inherit}
           <option value="head" selected>머리 전체</option>
           <option value="face">얼굴만</option>
         </select></div>
-      <div class="field"><label for="maskScale">가림 크기</label><input type="range" id="maskScale" min="1.1" max="2.4" step="0.1" value="1.6"></div>
+      <div class="field"><label for="maskScale">가림 크기</label>
+        <div class="slide"><input type="range" id="maskScale" min="0.5" max="2.4" step="0.1" value="1.6" aria-describedby="scaleWarn"><output id="scaleVal" for="maskScale">160%</output></div></div>
+      <p class="note warn" id="scaleWarn" hidden>얼굴이 다 가려지지 않을 수 있습니다. 턱이나 이마가 보이지 않는지 확인하세요.</p>
       <div class="field vonly"><label for="manualSpan">직접 가림 구간</label>
         <select id="manualSpan">
           <option value="4" selected>지금 앞뒤 2초</option>

@@ -156,7 +156,7 @@ button{cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}
     .opt{display:flex;flex-direction:column;gap:6px;font-size:15px}
     .opt>span{display:flex;justify-content:space-between;color:var(--muted)}
     .opt input[type=range]{width:100%;height:36px;accent-color:var(--accent)}
-    .opts p{margin:0;color:var(--muted);font-size:14px}
+    .opts p{margin:0;color:var(--muted);font-size:14px}.opts p.warn{color:var(--warn)}
     </style>
     <details id="weakBox" hidden>
       <summary id="weakSum"></summary>
@@ -165,7 +165,8 @@ button{cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}
     <details>
       <summary>자세한 설정</summary>
       <div class="opts">
-        <label class="opt"><span>가림 크기<output id="scaleVal"></output></span><input type="range" id="maskScale" min="1.1" max="2.4" step="0.1" value="1.6"></label>
+        <label class="opt"><span>가림 크기<output id="scaleVal"></output></span><input type="range" id="maskScale" min="0.5" max="2.4" step="0.1" value="1.6" aria-describedby="scaleWarn"></label>
+        <p class="warn" id="scaleWarn" hidden>얼굴이 다 가려지지 않을 수 있습니다. 턱이나 이마가 보이지 않는지 확인하세요.</p>
         <label class="opt" id="cellOpt"><span>모자이크 칸<output id="cellVal"></output></span><input type="range" id="cells" min="3" max="12" step="1" value="6"></label>
         <label class="opt" id="blurOpt"><span>블러 강도<output id="blurVal"></output></span><input type="range" id="blurPower" min="1" max="5" step="1" value="3"></label>
         <div class="opt vonly"><span>저장할 때 소리</span><div class="seg" role="radiogroup" aria-label="저장할 때 소리"><label><input type="radio" name="audioMode" id="auK" value="keep" checked>그대로</label><label><input type="radio" name="audioMode" id="auM" value="mute">빼기</label></div></div>
